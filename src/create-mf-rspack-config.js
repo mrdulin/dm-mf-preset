@@ -1,0 +1,81 @@
+const DEFAULT_SHARED_VERSIONS = {
+  react: '16.14.0',
+  'react-dom': '16.14.0',
+  lodash: '4.17.21',
+  moment: '2.29.4',
+  'echarts/': '5.4.1',
+  'antd/': '3.25.0',
+  '@dm/dmui-v4': '1.4.6',
+};
+
+const DEFAULT_SHARED = Object.keys(DEFAULT_SHARED_VERSIONS).reduce((shared, name) => {
+  shared[name] = { singleton: true, requiredVersion: DEFAULT_SHARED_VERSIONS[name] };
+  return shared;
+}, {});
+
+const FORCED_DEV_SERVER = {
+  allowedHosts: 'all',
+  headers: {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Headers': '*',
+  },
+};
+
+function buildSharedConfig(opts) {
+  const versions = Object.assign({}, DEFAULT_SHARED_VERSIONS, opts.sharedVersions || {});
+  const shared = Object.keys(DEFAULT_SHARED).reduce((result, name) => {
+    result[name] = Object.assign({}, DEFAULT_SHARED[name]);
+    if (versions[name] !== undefined) {
+      result[name].requiredVersion = versions[name];
+    }
+    return result;
+  }, {});
+
+  for (const [name, config] of Object.entries(opts.shared || {})) {
+    shared[name] = Object.assign({}, shared[name] || {}, config);
+  }
+  return shared;
+}
+
+function loadModuleFederation() {
+  try {
+    return require('@module-federation/enhanced/rspack');
+  } catch (error) {
+    const resolved = require.resolve('@module-federation/enhanced/rspack', { paths: [process.cwd()] });
+    return require(resolved);
+  }
+}
+
+function createMFRspackConfig(options) {
+  const opts = options || {};
+  if (!opts.name) {
+    throw new Error('[mf-preset] options.name is required');
+  }
+
+  const { ModuleFederationPlugin, createModuleFederationConfig } = loadModuleFederation();
+  const mfConfig = createModuleFederationConfig({
+    name: opts.name,
+    filename: 'remoteEntry.js',
+    experiments: { asyncStartup: true },
+    manifest: true,
+    dts: opts.dts === true,
+    bridge: { enableBridgeRouter: false },
+    shareStrategy: 'loaded-first',
+    exposes: opts.exposes || {},
+    remotes: opts.remotes || {},
+    shared: buildSharedConfig(opts),
+  });
+
+  return {
+    plugins: [new ModuleFederationPlugin(mfConfig)],
+    devServer: Object.assign(
+      {},
+      opts.devServer || {},
+      { port: opts.port === undefined ? 3002 : opts.port },
+      FORCED_DEV_SERVER,
+    ),
+  };
+}
+
+module.exports = { createMFRspackConfig, DEFAULT_SHARED, DEFAULT_SHARED_VERSIONS, FORCED_DEV_SERVER };

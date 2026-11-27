@@ -1,0 +1,46 @@
+# @d-matrix/mf-preset
+
+Shared Rspack Module Federation preset, doctor and scaffolding for d-matrix MFEs.
+
+## Install
+
+```bash
+npm install -D @d-matrix/mf-preset @module-federation/enhanced @rspack/core
+```
+
+## Usage
+
+```js
+const { defineConfig } = require('@rspack/cli');
+const { createMFRspackConfig } = require('@d-matrix/mf-preset');
+
+module.exports = defineConfig(
+  createMFRspackConfig({
+    name: 'mfeExample',
+    exposes: { './export-app': './src/export-app.tsx' },
+    remotes: { provider: 'provider@https://cdn.example.com/mf-manifest.json' },
+    port: 3002,
+  }),
+);
+```
+
+The factory enforces plugin-level `experiments.asyncStartup`, `manifest`, `shareStrategy: 'loaded-first'`, the shared dependency baseline, and dev-server headers required by the host's MF DevTools proxy. The baseline contains `react`, `react-dom`, `lodash`, `moment`, `echarts/`, `antd/`, and `@dm/dmui-v4`, all with `singleton: true`. `dts` defaults to `false` and can be enabled with `dts: true`.
+
+`shared` entries are deep-merged per package: `shared: { lodash: { singleton: true } }` keeps the default `requiredVersion`. Use `sharedVersions` to change a baseline minimum without replacing the rest of that package's config, e.g. `sharedVersions: { 'echarts/': '5.5.0' }`. The defaults are exported as `DEFAULT_SHARED_VERSIONS`.
+
+## Doctor
+
+```bash
+npx mf doctor [projectRoot]
+```
+
+Checks plugin selection, `asyncStartup`, `exposes` keys and paths, `shared`/`externals` conflicts, proxy headers, and the `rewrite-env` release script. With Rspack automatic import rewriting, a bare `antd` shared key is reported; the prefix key `antd/` is accepted. `createMFRspackConfig` and a `sharedDependencies` variable are recognised as valid config shapes. Exits 1 on errors. The checks are static text checks over `rspack.config.js`/`ts` and `package.json`.
+
+## Templates
+
+- `templates/rspack.config.js` — starting Rspack config
+- `templates/workflow.yml` — CI template with doctor and post-publish environment verification
+
+## Release
+
+Platform team owns releases. Use `npm run changeset`, `npm run version:packages`, then `npm run release`. The package is published to npmjs.com with `public` access.

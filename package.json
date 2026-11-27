@@ -1,0 +1,36 @@
+{
+  "name": "@d-matrix/mf-preset",
+  "version": "0.1.0",
+  "description": "Shared Rspack Module Federation preset, doctor and scaffolding for d-matrix MFEs",
+  "main": "src/index.js",
+  "types": "index.d.ts",
+  "bin": {
+    "mf": "src/cli.js"
+  },
+  "files": [
+    "src",
+    "templates",
+    "index.d.ts",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "test": "node test/smoke.test.js",
+    "changeset": "changeset",
+    "version:packages": "changeset version",
+    "release": "changeset publish"
+  },
+  "peerDependencies": {
+    "@module-federation/enhanced": ">=2.9.0",
+    "@rspack/core": ">=1.4.4"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.27.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED"
+}
