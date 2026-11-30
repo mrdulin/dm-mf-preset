@@ -43,4 +43,4 @@ Checks plugin selection, `asyncStartup`, `exposes` keys and paths, `shared`/`ext
 
 ## Release
 
-Platform team owns releases. Use `npm run changeset`, `npm run version:packages`, then `npm run release`. The package is published to npmjs.com with `public` access.
+Platform team owns releases. Copy `.env.example` to `.env` and set `NPM_AUTHTOKEN` to an npm access token. Then use `npm run changeset`, `npm run version:packages`, then `npm run release`. `npm run release` loads `.env` into the release process; a token already set in the environment takes precedence. An empty token fails the command immediately. Direct `npm publish` is not supported because it does not load `.env` — use `npm run release` instead. The package is published to npmjs.com with `public` access.
