@@ -5,7 +5,7 @@ const DEFAULT_SHARED_VERSIONS = {
   lodash: '4.17.21',
   moment: '2.29.4',
   'echarts/': '5.4.1',
-  'antd/': '3.25.0',
+  'antd/es/': '3.25.0',
   '@dm/dmui-v4': '1.4.6',
 };
 

@@ -1,5 +1,11 @@
 # @d-matrix/mf-preset
 
+## 0.2.2
+
+### Patch Changes
+
+- feat(mf-preset): 将 antd 共享基线键调整为 antd/es/
+
 ## 0.2.1
 
 ### Patch Changes

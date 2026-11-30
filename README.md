@@ -24,7 +24,7 @@ module.exports = defineConfig(
 );
 ```
 
-The factory enforces plugin-level `experiments.asyncStartup`, `manifest`, `shareStrategy: 'loaded-first'`, the shared dependency baseline, and dev-server headers required by the host's MF DevTools proxy. The baseline contains `react`, `react-dom`, `react-redux`, `lodash`, `moment`, `echarts/`, `antd/`, and `@dm/dmui-v4`, all with `singleton: true`. `dts` defaults to `false` and can be enabled with `dts: true`.
+The factory enforces plugin-level `experiments.asyncStartup`, `manifest`, `shareStrategy: 'loaded-first'`, the shared dependency baseline, and dev-server headers required by the host's MF DevTools proxy. The baseline contains `react`, `react-dom`, `react-redux`, `lodash`, `moment`, `echarts/`, `antd/es/`, and `@dm/dmui-v4`, all with `singleton: true`. `dts` defaults to `false` and can be enabled with `dts: true`.
 
 `shared` entries are deep-merged per package: `shared: { lodash: { singleton: true } }` keeps the default `requiredVersion`. Use `sharedVersions` to change a baseline minimum without replacing the rest of that package's config, e.g. `sharedVersions: { 'echarts/': '5.5.0' }`. The defaults are exported as `DEFAULT_SHARED_VERSIONS`.
 
@@ -34,7 +34,7 @@ The factory enforces plugin-level `experiments.asyncStartup`, `manifest`, `share
 npx mf doctor [projectRoot]
 ```
 
-Checks plugin selection, `asyncStartup`, `exposes` keys and paths, `shared`/`externals` conflicts, proxy headers, and the `rewrite-env` release script. With Rspack automatic import rewriting, a bare `antd` shared key is reported; the prefix key `antd/` is accepted. `createMFRspackConfig` and a `sharedDependencies` variable are recognised as valid config shapes. Exits 1 on errors. The checks are static text checks over `rspack.config.js`/`ts` and `package.json`.
+Checks plugin selection, `asyncStartup`, `exposes` keys and paths, `shared`/`externals` conflicts, proxy headers, and the `rewrite-env` release script. With Rspack automatic import rewriting, a bare `antd` shared key is reported; the prefix key `antd/es/` is accepted. `createMFRspackConfig` and a `sharedDependencies` variable are recognised as valid config shapes. Exits 1 on errors. The checks are static text checks over `rspack.config.js`/`ts` and `package.json`.
 
 ## Templates
 

@@ -9,7 +9,7 @@ const RULE_DEFS = {
   'CONFIG-EXPOSES-KEY': { level: 'error', message: 'exposes key 必须以 ./ 开头' },
   'CONFIG-EXPOSES-PATH': { level: 'error', message: 'exposes 路径不存在或扩展名不匹配' },
   'SHARED-EXTERNALS-CONFLICT': { level: 'error', message: '同一库不能同时出现在 shared 与 externals' },
-  'SHARED-TRANSFORM-IMPORT': { level: 'warning', message: '自动 import 改写时裸键 shared 会失效，需使用前缀键（如 antd/）' },
+  'SHARED-TRANSFORM-IMPORT': { level: 'warning', message: '自动 import 改写时裸键 shared 会失效，需使用前缀键（如 antd/es/）' },
   'DEV-SERVER-PROXY': { level: 'warning', message: '线上 host 经 MF DevTools 代理需要 CORS/allowedHosts' },
   'POSTBUILD-ENV': { level: 'warning', message: '发布需显式传 env=<env>，并验证 HTML 与 bundle 环境字面量' },
 };
@@ -173,7 +173,7 @@ function doctor(root) {
   if (conflicts.length > 0) push('SHARED-EXTERNALS-CONFLICT', conflicts.join(', '));
 
   const autoImportActive = /transformImport\s*:\s*true|babel-plugin-import|rspackExperiments\s*:[\s\S]*?import\s*:/.test(text);
-  if (autoImportActive && sharedNames.includes('antd') && !sharedNames.includes('antd/')) {
+  if (autoImportActive && sharedNames.includes('antd') && !sharedNames.some((name) => name.startsWith('antd/'))) {
     push('SHARED-TRANSFORM-IMPORT', 'antd');
   }
 
