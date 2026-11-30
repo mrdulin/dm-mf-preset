@@ -1,6 +1,7 @@
 const DEFAULT_SHARED_VERSIONS = {
   react: '16.14.0',
   'react-dom': '16.14.0',
+  'react-redux': '7.2.1',
   lodash: '4.17.21',
   moment: '2.29.4',
   'echarts/': '5.4.1',

@@ -61,9 +61,11 @@ assert.strictEqual(shared.lodash.requiredVersion, '4.17.21');
 assert.strictEqual(shared['echarts/'].requiredVersion, '5.4.1');
 assert.strictEqual(shared['antd/'].requiredVersion, '3.25.0');
 assert.strictEqual(shared['@dm/dmui-v4'].requiredVersion, '1.4.6');
+assert.strictEqual(shared['react-redux'].requiredVersion, '7.2.1');
 assert.deepStrictEqual(Object.keys(DEFAULT_SHARED_VERSIONS), [
   'react',
   'react-dom',
+  'react-redux',
   'lodash',
   'moment',
   'echarts/',
