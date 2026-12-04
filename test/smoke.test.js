@@ -59,9 +59,12 @@ assert.strictEqual(config.devServer.headers['Access-Control-Allow-Origin'], '*')
 const shared = config.plugins[0].options.shared;
 assert.strictEqual(shared.lodash.requiredVersion, '4.17.21');
 assert.strictEqual(shared['echarts/'].requiredVersion, '5.4.1');
-assert.strictEqual(shared['antd/'].requiredVersion, '3.25.0');
+// 源码使用前缀键 antd/es/，绕开自动 import 改写导致的裸键失效
+assert.strictEqual(shared['antd/es/'].requiredVersion, '3.25.0');
 assert.strictEqual(shared['@dm/dmui-v4'].requiredVersion, '1.4.6');
 assert.strictEqual(shared['react-redux'].requiredVersion, '7.2.1');
+// styled-components 作为 shared singleton，校验其 requiredVersion
+assert.strictEqual(shared['styled-components'].requiredVersion, '5.3.0');
 assert.deepStrictEqual(Object.keys(DEFAULT_SHARED_VERSIONS), [
   'react',
   'react-dom',
@@ -69,8 +72,9 @@ assert.deepStrictEqual(Object.keys(DEFAULT_SHARED_VERSIONS), [
   'lodash',
   'moment',
   'echarts/',
-  'antd/',
+  'antd/es/',
   '@dm/dmui-v4',
+  'styled-components',
 ]);
 for (const name of Object.keys(shared)) {
   assert.strictEqual(shared[name].singleton, true, `${name} should be singleton`);
