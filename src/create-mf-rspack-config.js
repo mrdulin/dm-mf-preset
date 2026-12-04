@@ -7,6 +7,8 @@ const DEFAULT_SHARED_VERSIONS = {
   'echarts/': '5.4.1',
   'antd/es/': '3.25.0',
   '@dm/dmui-v4': '1.4.6',
+  // styled-components 作为 shared singleton，避免多实例导致样式注入冲突
+  'styled-components': '5.3.0',
 };
 
 const DEFAULT_SHARED = Object.keys(DEFAULT_SHARED_VERSIONS).reduce((shared, name) => {
