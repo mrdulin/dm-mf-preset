@@ -1,5 +1,11 @@
 # @d-matrix/mf-preset
 
+## 0.3.0
+
+### Minor Changes
+
+- fc23cf1: feat: 共享基线新增 styled-components 5.3.0 singleton（宿主与子应用需对齐 5.3.0）
+
 ## 0.2.2
 
 ### Patch Changes
