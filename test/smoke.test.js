@@ -65,6 +65,8 @@ assert.strictEqual(shared['@dm/dmui-v4'].requiredVersion, '1.4.6');
 assert.strictEqual(shared['react-redux'].requiredVersion, '7.2.1');
 // styled-components 作为 shared singleton，校验其 requiredVersion
 assert.strictEqual(shared['styled-components'].requiredVersion, '5.3.0');
+// 显式校验 styled-components 的 singleton 配置
+assert.strictEqual(shared['styled-components'].singleton, true);
 assert.deepStrictEqual(Object.keys(DEFAULT_SHARED_VERSIONS), [
   'react',
   'react-dom',

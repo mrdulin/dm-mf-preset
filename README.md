@@ -24,7 +24,7 @@ module.exports = defineConfig(
 );
 ```
 
-The factory enforces plugin-level `experiments.asyncStartup`, `manifest`, `shareStrategy: 'loaded-first'`, the shared dependency baseline, and dev-server headers required by the host's MF DevTools proxy. The baseline contains `react`, `react-dom`, `react-redux`, `lodash`, `moment`, `echarts/`, `antd/es/`, and `@dm/dmui-v4`, all with `singleton: true`. `dts` defaults to `false` and can be enabled with `dts: true`.
+The factory enforces plugin-level `experiments.asyncStartup`, `manifest`, `shareStrategy: 'loaded-first'`, the shared dependency baseline, and dev-server headers required by the host's MF DevTools proxy. The baseline contains `react`, `react-dom`, `react-redux`, `lodash`, `moment`, `echarts/`, `antd/es/`, `@dm/dmui-v4`, and `styled-components` (5.3.0), all with `singleton: true`. Consumers (host and sub-apps) must align on styled-components 5.3.0 so the singleton is actually shared. `dts` defaults to `false` and can be enabled with `dts: true`.
 
 `shared` entries are deep-merged per package: `shared: { lodash: { singleton: true } }` keeps the default `requiredVersion`. Use `sharedVersions` to change a baseline minimum without replacing the rest of that package's config, e.g. `sharedVersions: { 'echarts/': '5.5.0' }`. The defaults are exported as `DEFAULT_SHARED_VERSIONS`.
 
