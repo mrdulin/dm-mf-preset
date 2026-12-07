@@ -4,7 +4,7 @@ export interface MFPresetOptions {
   remotes?: Record<string, string>;
   shared?: Record<string, unknown>;
   sharedVersions?: Record<string, string>;
-  dts?: boolean;
+  dts?: boolean | Record<string, unknown>;
   port?: number;
   devServer?: Record<string, unknown>;
 }

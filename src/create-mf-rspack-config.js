@@ -62,7 +62,8 @@ function createMFRspackConfig(options) {
     filename: 'remoteEntry.js',
     experiments: { asyncStartup: true },
     manifest: true,
-    dts: opts.dts === true,
+    // 传 true 保持原行为；传对象时透传给 enhanced，以便配置 consumeTypes/remoteTypeUrls。
+    dts: opts.dts ?? false,
     bridge: { enableBridgeRouter: false },
     shareStrategy: 'loaded-first',
     exposes: opts.exposes || {},

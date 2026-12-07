@@ -82,6 +82,17 @@ for (const name of Object.keys(shared)) {
   assert.strictEqual(shared[name].singleton, true, `${name} should be singleton`);
 }
 
+const dtsOptions = {
+  generateTypes: false,
+  consumeTypes: {
+    typesOnBuild: true,
+    remoteTypeUrls: { dmWebFederationV2: { zip: 'https://example.com/@mf-types.zip' } },
+  },
+};
+const dtsConfigured = createMFRspackConfig({ name: 'demo', dts: dtsOptions });
+assert.strictEqual(dtsConfigured.plugins[0].options.dts, dtsOptions);
+assert.strictEqual(createMFRspackConfig({ name: 'demo', dts: true }).plugins[0].options.dts, true);
+
 const overridden = createMFRspackConfig({
   name: 'demo',
   shared: { lodash: { singleton: true } },
