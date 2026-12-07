@@ -50,6 +50,13 @@ function loadModuleFederation() {
   }
 }
 
+// dts 只接受布尔 true 或配置对象；其余值统一降级为 false，避免脏值进入 enhanced 后触发难以定位的 schema 报错。
+function normalizeDts(dts) {
+  if (dts === true) return true;
+  if (dts && typeof dts === "object" && !Array.isArray(dts)) return dts;
+  return false;
+}
+
 function createMFRspackConfig(options) {
   const opts = options || {};
   if (!opts.name) {
@@ -62,8 +69,7 @@ function createMFRspackConfig(options) {
     filename: 'remoteEntry.js',
     experiments: { asyncStartup: true },
     manifest: true,
-    // 传 true 保持原行为；传对象时透传给 enhanced，以便配置 consumeTypes/remoteTypeUrls。
-    dts: opts.dts ?? false,
+    dts: normalizeDts(opts.dts),
     bridge: { enableBridgeRouter: false },
     shareStrategy: 'loaded-first',
     exposes: opts.exposes || {},

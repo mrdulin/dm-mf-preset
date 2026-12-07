@@ -1,20 +1,38 @@
-export interface MFPresetOptions {
+export type MFDtsConsumeOptions = {
+  typesOnBuild?: boolean;
+  consumeAPITypes?: boolean;
+  abortOnError?: boolean;
+  typesFolder?: string;
+  remoteTypeUrls?: Record<string, { alias?: string; api?: string; zip: string }>;
+};
+
+export type MFDtsOptions = {
+  generateTypes?: boolean | Record<string, unknown>;
+  consumeTypes?: boolean | MFDtsConsumeOptions;
+  tsConfigPath?: string;
+  extraOptions?: Record<string, unknown>;
+  implementation?: string;
+  cwd?: string;
+  displayErrorInTerminal?: boolean;
+};
+
+export type MFPresetOptions = {
   name: string;
   exposes?: Record<string, string>;
   remotes?: Record<string, string>;
   shared?: Record<string, unknown>;
   sharedVersions?: Record<string, string>;
-  dts?: boolean | Record<string, unknown>;
+  dts?: boolean | MFDtsOptions;
   port?: number;
   devServer?: Record<string, unknown>;
-}
+};
 
-export interface DoctorFinding {
+export type DoctorFinding = {
   rule: string;
   level: 'error' | 'warning';
   message: string;
   detail?: string;
-}
+};
 
 export function createMFRspackConfig(options: MFPresetOptions): {
   plugins: unknown[];

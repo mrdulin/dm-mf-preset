@@ -89,9 +89,10 @@ const dtsOptions = {
     remoteTypeUrls: { dmWebFederationV2: { zip: 'https://example.com/@mf-types.zip' } },
   },
 };
-const dtsConfigured = createMFRspackConfig({ name: 'demo', dts: dtsOptions });
-assert.strictEqual(dtsConfigured.plugins[0].options.dts, dtsOptions);
-assert.strictEqual(createMFRspackConfig({ name: 'demo', dts: true }).plugins[0].options.dts, true);
+const pluginOptions = (options) => createMFRspackConfig({ name: 'demo', ...options }).plugins[0].options;
+assert.strictEqual(pluginOptions({ dts: dtsOptions }).dts, dtsOptions);
+assert.strictEqual(pluginOptions({ dts: true }).dts, true);
+assert.strictEqual(pluginOptions({ dts: 'yes' }).dts, false);
 
 const overridden = createMFRspackConfig({
   name: 'demo',
