@@ -1,5 +1,11 @@
 # @d-matrix/mf-preset
 
+## 0.3.1
+
+### Patch Changes
+
+- 38ff633: 透传对象型 `dts` 配置，支持消费端设置 `consumeTypes.remoteTypeUrls` 拉取宿主生成的类型包。
+
 ## 0.3.0
 
 ### Minor Changes
