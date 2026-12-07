@@ -1,5 +1,11 @@
 # @d-matrix/mf-preset
 
+## 0.3.2
+
+### Patch Changes
+
+- 5f2b132: 收紧 `dts` 入参校验，补全对象型 `dts` 的 TS 类型与 README 说明。
+
 ## 0.3.1
 
 ### Patch Changes
