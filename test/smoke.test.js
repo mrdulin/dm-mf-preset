@@ -86,7 +86,7 @@ const dtsOptions = {
   generateTypes: false,
   consumeTypes: {
     typesOnBuild: true,
-    remoteTypeUrls: { dmWebFederationV2: { zip: 'https://example.com/@mf-types.zip' } },
+    remoteTypeUrls: { dmWebFederation: { zip: 'https://example.com/@mf-types.zip' } },
   },
 };
 const pluginOptions = (options) => createMFRspackConfig({ name: 'demo', ...options }).plugins[0].options;
@@ -155,6 +155,75 @@ for (const rule of [
   'POSTBUILD-ENV',
 ]) {
   assert.ok(badRules.includes(rule), `doctor should report ${rule}`);
+}
+
+// --- CLI fixture seam：临时 fixture 应用跑真实 rspack CLI 构建 ---
+
+const cliSeam = require('./helpers/rspack-cli-seam');
+const { FORCED_DEV_SERVER } = require('../src');
+
+// fixture 使用与工厂调用一致的一组参数，用于把 CLI 合并后的结果与工厂输出对照
+const cliFixture = cliSeam.createFixtureApp({
+  'package.json': JSON.stringify({ name: 'fixture-app', version: '1.0.0', private: true }, null, 2),
+  'src/index.js': 'export const answer = 42;\nconsole.log(answer);\n',
+  'rspack.config.js': [
+    `const { createMFRspackConfig } = require('${cliSeam.PRESET_PACKAGE_NAME}');`,
+    '',
+    '// 工厂输出原样交给 CLI：本 slice 验证 CLI 不改写工厂结果，extends 继承由后续 slice 接入',
+    'const mf = createMFRspackConfig({',
+    "  name: 'fixtureApp',",
+    "  exposes: { './answer': './src/index.js' },",
+    '  port: 3111,',
+    '});',
+    '',
+    'module.exports = {',
+    "  mode: 'development',",
+    '  context: __dirname,',
+    "  entry: './src/index.js',",
+    "  target: 'web',",
+    '  output: {',
+    "    path: require('node:path').join(__dirname, 'dist'),",
+    "    filename: '[name].js',",
+    "    publicPath: '/',",
+    "    uniqueName: 'fixtureApp',",
+    '  },',
+    '  plugins: mf.plugins,',
+    '  devServer: mf.devServer,',
+    '};',
+  ].join('\n'),
+});
+
+try {
+  const build = cliSeam.runBuild(cliFixture.dir);
+  assert.strictEqual(build.status, 0, `rspack build failed:\n${build.stdout}\n${build.stderr}`);
+
+  for (const asset of ['main.js', 'remoteEntry.js', 'mf-manifest.json']) {
+    assert.ok(fs.existsSync(path.join(cliFixture.dir, 'dist', asset)), `build asset missing: ${asset}`);
+  }
+
+  const cliConfig = cliSeam.loadCliConfig(cliFixture.dir);
+  assert.strictEqual(cliConfig.mode, 'development');
+  assert.strictEqual(cliConfig.output.uniqueName, 'fixtureApp');
+  assert.strictEqual(cliConfig.output.filename, '[name].js');
+
+  // MF 工厂生成的插件只注册一次；shared 取值由上面的 DEFAULT_SHARED_VERSIONS 断言负责，
+  // 这里只验证工厂输出穿过 CLI 后没有被改写
+  const mfPluginEntries = cliSeam.findPlugins(cliConfig, 'ModuleFederationPlugin');
+  assert.strictEqual(mfPluginEntries.length, 1, 'ModuleFederationPlugin should be registered exactly once');
+  const mfOptions = mfPluginEntries[0].options;
+  assert.strictEqual(mfOptions.name, 'fixtureApp');
+  assert.deepStrictEqual(Object.keys(mfOptions.shared), Object.keys(DEFAULT_SHARED_VERSIONS));
+  for (const name of Object.keys(DEFAULT_SHARED_VERSIONS)) {
+    assert.strictEqual(mfOptions.shared[name].requiredVersion, DEFAULT_SHARED_VERSIONS[name], `${name} requiredVersion mismatch`);
+    assert.strictEqual(mfOptions.shared[name].singleton, true, `${name} should be singleton`);
+  }
+
+  // MF 工厂的 devServer 值同样穿过 CLI 合并保留下来
+  assert.strictEqual(cliConfig.devServer.port, 3111);
+  assert.strictEqual(cliConfig.devServer.allowedHosts, FORCED_DEV_SERVER.allowedHosts);
+  assert.deepStrictEqual(cliConfig.devServer.headers, FORCED_DEV_SERVER.headers);
+} finally {
+  cliFixture.cleanup();
 }
 
 console.log(`smoke passed: ${findings.length} findings (${errors.length} errors), ${badRules.length} negative findings`);
