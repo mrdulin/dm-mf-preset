@@ -1,0 +1,18 @@
+---
+status: accepted
+---
+
+# preset 内置插件与 loader 依赖，`@rspack/core` 保持 peer
+
+preset 作为内部私有包强绑定构建工具链：它自身的 `dependencies` 提供 css-loader、postcss-loader、sass-loader、sass-embedded、`@module-federation/enhanced` 以及它实际 import 的插件；应用侧不再安装这些包。`@rspack/core` 例外，继续放在 `peerDependencies` 并提高到 `>=1.7.4`：核心若被 preset 与应用各装一份，插件对象可能来自不同核心实例。`@rspack/cli` 的 `extends` 自 v1.3.0 起可用，使用该能力的消费方必须已升级到该版本以上。
+
+## Considered Options
+
+- **连 `@rspack/core` 也进 `dependencies`**：拒绝，双核心实例风险大于安装便利。
+- **只内置 loader，MF 插件继续走 peer**：拒绝，插件版本仍会漂移，达不到强绑定目标。
+
+## Consequences
+
+- CSS 与 sass 相关的 loader 在 0.3.x 之后的 slice 04 就已落进 `dependencies`，版本与宿主/子应用当前使用的保持一致（`css-loader` 5.2.6、`postcss-loader` 8.1.1、`sass-loader` 16.0.4、`sass-embedded` 1.83.4）。`postcss` 是 `postcss-loader` 的 peer，一并自持。
+- 本仓库的 dev 树跑在 `@rspack/core` 2.x 上（由 `@rspack/cli` 决定），而上面几个 loader 的 `@rspack/core` 可选 peer 范围只到 1.x。仓库根因此显式 `devDependencies` 钉住 `@rspack/core@2.3.4`，并用 `overrides` 把这两个可选 peer 指向同一个版本；`overrides` 只在仓库根生效，不会下发给消费方。
+- `@module-federation/enhanced` 仍留在 `peerDependencies`：doctor 的 `CONFIG-PLUGIN` 规则检查的是消费方 `package.json`，在改成「由 preset 提供」之前必须同步放宽该检查；这条与 0.4.0 的依赖/peer 声明对齐一起处理，不在 loader slice 内。

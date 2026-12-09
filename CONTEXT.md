@@ -1,6 +1,6 @@
-# mf-preset 发布流程
+# mf-preset 的发布流程与构建配置边界
 
-这个 context 描述包发布到 npm registry 时涉及的术语与边界。
+这个 context 描述包发布到 npm registry 时涉及的术语，以及预设与消费方之间构建配置的归属边界。
 
 ## Language
 
@@ -10,3 +10,20 @@
 **环境变量注入**：
 发布时把本地环境文件中的 token 加载进发布进程，由 npm 展开 registry 配置里的 token 占位符；过程中不改写被 git 跟踪的配置文件。
 _Avoid_: 替换 .npmrc、写回 token
+
+## 构建配置
+
+**通用配置骨架**：
+从宿主配置中下沉到 preset 的、与业务无关且可被子应用复用的静态构建配置部分：loader 链骨架、optimization、通用插件与 devServer 通用项。
+_Avoid_: 通用配置、公共配置
+
+**宿主定制配置**：
+只服务于宿主多入口、SharedWorker、产物拷贝、本地 proxy 与证书的配置，不属于预设。
+_Avoid_: 宿主专属配置
+
+**MF 专属配置**：
+由 MF 工厂负责的容器名、exposes、remotes、shared、dts 等配置，与通用配置骨架分离。
+_Avoid_: 容器配置、联邦配置
+
+**参数化差异**：
+结构相同但取值随应用变化的配置（容器名、唯一名、swc 的 chrome target、React runtime、publicPath、应用自有 alias、带 CSS Module 前缀的 scss 规则），由应用在自己的配置里提供。骨架里与它们同类但需要默认值的项（静态 CSS 兼容目标、通用 alias）由预设给默认值，应用通过 `extends` 的简单值或约定的覆盖入口替换，不重复声明同类规则。
