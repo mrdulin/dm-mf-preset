@@ -11,6 +11,7 @@
     "src",
     "templates",
     "index.d.ts",
+    "rspack.base.js",
     "README.md"
   ],
   "publishConfig": {

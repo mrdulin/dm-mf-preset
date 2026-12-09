@@ -7,7 +7,7 @@
 // 2. preset 以 junction 挂进 fixture 的 node_modules，fixture 才能按包名 require / extends，
 //    同时 fixture 自身仍然没有任何构建包。
 // 3. 断言对象必须是 CLI 的产物：`extends`、命令行覆盖、插件注册时机只有走 CLI 才成立。
-//    本 slice 只建立 seam 与工厂基线断言；extends 继承路径由后续 slice 在此基础上扩展。
+//    同一 fixture 可以有多份配置，CLI 合并后的结果才是断言对象。
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -77,8 +77,10 @@ function createFixtureApp(files) {
   };
 }
 
-function runNode(cwd, args) {
-  const env = Object.assign({}, process.env, { FORCE_COLOR: '0', NO_COLOR: '1' });
+// envOverrides 用于显式固定 NODE_ENV 等变量：基础配置的 mode/devtool 由 NODE_ENV 派生，
+// 不显式传入就会跟宿主机环境漂移，断言结果不可复现。
+function runNode(cwd, args, envOverrides) {
+  const env = Object.assign({}, process.env, { FORCE_COLOR: '0', NO_COLOR: '1' }, envOverrides);
   // RSPACK_PROFILE 会注入 profile 钩子并改写构建行为，测试环境必须移除
   delete env.RSPACK_PROFILE;
   const result = spawnSync(process.execPath, args, {
@@ -95,14 +97,17 @@ function runNode(cwd, args) {
 }
 
 // 执行真实 CLI build；返回原始结果，由调用方断言退出码与输出
-function runBuild(fixtureDir) {
-  return runNode(fixtureDir, [getCliBin(), 'build', '--config', CONFIG_FILE]);
+function runBuild(fixtureDir, options) {
+  const { configFile = CONFIG_FILE, env } = options || {};
+  return runNode(fixtureDir, [getCliBin(), 'build', '--config', configFile], env);
 }
 
 // 取回 CLI 最终使用的配置（extends 合并 + 命令行覆盖之后的对象）
-function loadCliConfig(fixtureDir) {
-  const outputFile = path.join(fixtureDir, 'cli-config.json');
-  const result = runNode(fixtureDir, [DUMP_SCRIPT, path.resolve(fixtureDir, CONFIG_FILE), outputFile]);
+// 同一 fixture 可有多份配置（如只声明 extends 的基线配置），输出文件按配置文件名区分，互不覆盖。
+function loadCliConfig(fixtureDir, options) {
+  const { configFile = CONFIG_FILE, env } = options || {};
+  const outputFile = path.join(fixtureDir, `cli-config-${path.basename(configFile)}.json`);
+  const result = runNode(fixtureDir, [DUMP_SCRIPT, path.resolve(fixtureDir, configFile), outputFile], env);
   if (result.status !== 0) {
     throw new Error(`${LOG_PREFIX} 读取 CLI 最终配置失败：\n${result.stderr || result.stdout}`);
   }

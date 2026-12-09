@@ -24,8 +24,12 @@ function replacer(key, value) {
     !(value instanceof Date)
   ) {
     const serialized = { __class: (value.constructor && value.constructor.name) || 'unknown' };
-    // 插件把构造参数存放在 options 或 _options 上，统一成 options 便于断言
-    const options = value.options || value._options;
+    // 插件把构造参数存放在 options 或 _options 上，统一成 options 便于断言；
+    // rspack 2.x 的内置插件（如 DefinePlugin）改存构造实参数组 _args，取首个参数保持同一形状。
+    const options =
+      value.options ||
+      value._options ||
+      (Array.isArray(value._args) && value._args.length > 0 ? value._args[0] : undefined);
     if (options && typeof options === 'object') serialized.options = options;
     return serialized;
   }

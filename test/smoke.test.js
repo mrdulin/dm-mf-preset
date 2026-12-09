@@ -169,42 +169,84 @@ const cliFixture = cliSeam.createFixtureApp({
   'rspack.config.js': [
     `const { createMFRspackConfig } = require('${cliSeam.PRESET_PACKAGE_NAME}');`,
     '',
-    '// 工厂输出原样交给 CLI：本 slice 验证 CLI 不改写工厂结果，extends 继承由后续 slice 接入',
+    '// 工厂输出原样交给 CLI：验证工厂结果与基础配置在 CLI 合并后各自成立',
     'const mf = createMFRspackConfig({',
     "  name: 'fixtureApp',",
     "  exposes: { './answer': './src/index.js' },",
     '  port: 3111,',
     '});',
     '',
+    '// dump 用构造名标识插件，而 fixture 刻意不安装任何构建依赖，无法构造 rspack 自带的 DefinePlugin；',
+    '// 用同名桩类代表「应用自己也定义常量」这种常见写法，才能验证插件数组只拼接、不去重。',
+    'class DefinePlugin {',
+    '  constructor(options) {',
+    '    this.options = options;',
+    '  }',
+    '  apply() {}',
+    '}',
+    '',
     'module.exports = {',
-    "  mode: 'development',",
+    `  extends: '${cliSeam.PRESET_PACKAGE_NAME}/rspack.base',`,
     '  context: __dirname,',
     "  entry: './src/index.js',",
-    "  target: 'web',",
     '  output: {',
     "    path: require('node:path').join(__dirname, 'dist'),",
     "    filename: '[name].js',",
     "    publicPath: '/',",
     "    uniqueName: 'fixtureApp',",
     '  },',
-    '  plugins: mf.plugins,',
+    '  // 应用自有覆盖：简单值（cache/devtool）、对象局部字段（stats/experiments）、数组追加（plugins/ignoreWarnings）',
+    '  cache: false,',
+    '  devtool: false,',
+    '  experiments: { asyncStartup: true },',
+    '  stats: { modules: true },',
+    '  ignoreWarnings: [() => false],',
+    "  plugins: [new DefinePlugin({ FIXTURE_ENV: JSON.stringify('fixture') }), ...mf.plugins],",
     '  devServer: mf.devServer,',
     '};',
   ].join('\n'),
 });
 
 try {
-  const build = cliSeam.runBuild(cliFixture.dir);
+  const buildEnv = { NODE_ENV: 'development' };
+  const build = cliSeam.runBuild(cliFixture.dir, { env: buildEnv });
   assert.strictEqual(build.status, 0, `rspack build failed:\n${build.stdout}\n${build.stderr}`);
 
   for (const asset of ['main.js', 'remoteEntry.js', 'mf-manifest.json']) {
     assert.ok(fs.existsSync(path.join(cliFixture.dir, 'dist', asset)), `build asset missing: ${asset}`);
   }
 
-  const cliConfig = cliSeam.loadCliConfig(cliFixture.dir);
+  const cliConfig = cliSeam.loadCliConfig(cliFixture.dir, { env: buildEnv });
   assert.strictEqual(cliConfig.mode, 'development');
   assert.strictEqual(cliConfig.output.uniqueName, 'fixtureApp');
   assert.strictEqual(cliConfig.output.filename, '[name].js');
+  // 基础配置提供的 target 在应用未覆盖时保留
+  assert.deepStrictEqual(cliConfig.target, ['web', 'es5']);
+
+  // 简单值覆盖：应用的值出现在 CLI 合并结果中，基础配置的 dev 值被替换
+  assert.strictEqual(cliConfig.cache, false);
+  assert.strictEqual(cliConfig.devtool, false);
+
+  // 对象字段递归合并：应用只覆盖一个字段，基础配置的其他字段仍在
+  assert.strictEqual(cliConfig.stats.modules, true);
+  assert.strictEqual(cliConfig.stats.assets, false);
+  assert.strictEqual(cliConfig.stats.children, false);
+  assert.strictEqual(cliConfig.stats.errorDetails, true);
+  assert.strictEqual(cliConfig.experiments.asyncStartup, true);
+  assert.strictEqual(cliConfig.experiments.cache, true);
+
+  // 数组按序拼接：基础项在前、应用项在后，且同构造名的插件不被去重
+  assert.deepStrictEqual(
+    cliConfig.plugins.map((plugin) => plugin.__class),
+    ['DefinePlugin', 'CssExtractRspackPlugin', 'ProgressPlugin', 'DefinePlugin', 'ModuleFederationPlugin'],
+  );
+  const definePluginEntries = cliSeam.findPlugins(cliConfig, 'DefinePlugin');
+  assert.strictEqual(definePluginEntries.length, 2, '同名插件不应被去重');
+  assert.deepStrictEqual(definePluginEntries[0].options, { 'process.env.NODE_ENV': '"development"' });
+  assert.deepStrictEqual(definePluginEntries[1].options, { FIXTURE_ENV: '"fixture"' });
+
+  // 普通数组同样拼接：基础配置的 1 条 + 应用自己的 1 条
+  assert.strictEqual(cliConfig.ignoreWarnings.length, 2);
 
   // MF 工厂生成的插件只注册一次；shared 取值由上面的 DEFAULT_SHARED_VERSIONS 断言负责，
   // 这里只验证工厂输出穿过 CLI 后没有被改写
@@ -224,6 +266,95 @@ try {
   assert.deepStrictEqual(cliConfig.devServer.headers, FORCED_DEV_SERVER.headers);
 } finally {
   cliFixture.cleanup();
+}
+
+// --- 基础配置通过 extends 继承（fixture 自身不写这些值） ---
+
+const extendsFixture = cliSeam.createFixtureApp({
+  'package.json': JSON.stringify({ name: 'extends-fixture', version: '1.0.0', private: true }, null, 2),
+  // 源码读取 NODE_ENV：产物里出现被替换后的值，说明基础配置的 DefinePlugin 真的生效了
+  'src/index.js': 'export const answer = 42;\nconsole.log(process.env.NODE_ENV);\n',
+  'rspack.base-only.config.js': [
+    '// 只声明 extends：静态骨架应当全部来自 preset',
+    'module.exports = {',
+    `  extends: '${cliSeam.PRESET_PACKAGE_NAME}/rspack.base',`,
+    '};',
+  ].join('\n'),
+});
+
+try {
+  const baseOnlyConfigFile = 'rspack.base-only.config.js';
+  const env = { NODE_ENV: 'development' };
+
+  // 只声明 extends 的 fixture 能完成真实构建（entry/output 走 rspack 默认值）
+  const extendsBuild = cliSeam.runBuild(extendsFixture.dir, { configFile: baseOnlyConfigFile, env });
+  assert.strictEqual(
+    extendsBuild.status,
+    0,
+    `extends-only build failed:\n${extendsBuild.stdout}\n${extendsBuild.stderr}`,
+  );
+  const bundlePath = path.join(extendsFixture.dir, 'dist', 'main.js');
+  assert.ok(fs.existsSync(bundlePath), 'extends-only 构建应产出 main.js');
+  // NODE_ENV 在产物里被替换成字符串字面量：dev 的 eval-source-map 会把引号转义成 \"
+  assert.ok(
+    /console\.log\(\\?"development\\?"\)/.test(fs.readFileSync(bundlePath, 'utf8')),
+    '产物里应出现被替换后的 NODE_ENV',
+  );
+
+  const devConfig = cliSeam.loadCliConfig(extendsFixture.dir, {
+    configFile: baseOnlyConfigFile,
+    env,
+  });
+  assert.strictEqual(devConfig.mode, 'development');
+  assert.deepStrictEqual(devConfig.target, ['web', 'es5']);
+  // dev 环境的 sourcemap 取宿主的 eval-source-map（该行为变更已被接受）
+  assert.strictEqual(devConfig.devtool, 'eval-source-map');
+  assert.strictEqual(devConfig.cache, true);
+  assert.strictEqual(devConfig.experiments.cache, true);
+  assert.strictEqual(devConfig.stats.assets, false);
+  assert.strictEqual(devConfig.stats.children, false);
+  assert.strictEqual(devConfig.stats.modules, false);
+  assert.strictEqual(devConfig.stats.errorDetails, true);
+  assert.deepStrictEqual(devConfig.resolve.extensions, ['.js', '.ts', '.tsx', '.scss']);
+  assert.strictEqual(devConfig.resolve.alias['react/jsx-runtime'], 'react/jsx-runtime.js');
+  assert.strictEqual(devConfig.ignoreWarnings.length, 1);
+
+  // 通用插件与顺序：DefinePlugin → CssExtractRspackPlugin → ProgressPlugin
+  assert.strictEqual(devConfig.plugins.length, 3, '基础配置只注册通用插件');
+  assert.deepStrictEqual(
+    devConfig.plugins.map((plugin) => plugin.__class),
+    ['DefinePlugin', 'CssExtractRspackPlugin', 'ProgressPlugin'],
+  );
+  assert.deepStrictEqual(devConfig.plugins[0].options, { 'process.env.NODE_ENV': '"development"' });
+
+  // 反向断言：基础配置不含宿主定制，也不含诊断/增强插件
+  assert.ok(!('extends' in devConfig), 'extends 不应出现在 CLI 合并结果里');
+  assert.deepStrictEqual(devConfig.output, {}, '基础配置不应提供 output');
+  assert.ok(!('entry' in devConfig), '基础配置不应提供 entry');
+  assert.ok(!('devServer' in devConfig), '基础配置不应提供 devServer');
+  for (const className of [
+    'ReactRefreshPlugin',
+    'RetryChunkLoadPlugin',
+    'RsdoctorRspackPlugin',
+    'TsCheckerRspackPlugin',
+    'CodeInspectorPlugin',
+    'CopyRspackPlugin',
+    'HtmlRspackPlugin',
+    'ModuleFederationPlugin',
+  ]) {
+    assert.deepStrictEqual(cliSeam.findPlugins(devConfig, className), [], `基础配置不应含 ${className}`);
+  }
+
+  // 生产环境沿用宿主的 devtool=false，mode 随 NODE_ENV 切换
+  const prodConfig = cliSeam.loadCliConfig(extendsFixture.dir, {
+    configFile: baseOnlyConfigFile,
+    env: { NODE_ENV: 'production' },
+  });
+  assert.strictEqual(prodConfig.mode, 'production');
+  assert.strictEqual(prodConfig.devtool, false);
+  assert.deepStrictEqual(prodConfig.plugins[0].options, { 'process.env.NODE_ENV': '"production"' });
+} finally {
+  extendsFixture.cleanup();
 }
 
 console.log(`smoke passed: ${findings.length} findings (${errors.length} errors), ${badRules.length} negative findings`);

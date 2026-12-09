@@ -28,6 +28,36 @@ The factory enforces plugin-level `experiments.asyncStartup`, `manifest`, `share
 
 `shared` entries are deep-merged per package: `shared: { lodash: { singleton: true } }` keeps the default `requiredVersion`. Use `sharedVersions` to change a baseline minimum without replacing the rest of that package's config, e.g. `sharedVersions: { 'echarts/': '5.5.0' }`. The defaults are exported as `DEFAULT_SHARED_VERSIONS`.
 
+## Shared build skeleton (`extends`)
+
+`@rspack/cli` >= 1.3.0 can inherit the preset's business-agnostic skeleton by package name:
+
+```js
+// rspack.config.js
+const { createMFRspackConfig } = require('@d-matrix/mf-preset');
+
+const mf = createMFRspackConfig({ name: 'mfeExample', port: 3002 });
+
+module.exports = {
+  extends: '@d-matrix/mf-preset/rspack.base',
+  entry: './src/export-app.tsx',
+  output: { uniqueName: 'mfeExample' },
+  // Parametric rules stay in the app: swc (chrome target, React runtime, include), scss (CSS Module prefix),
+  // postcss config path, Html plugin options, devServer host/port/certificate.
+  module: { rules: [/* app's own swc / scss rules */] },
+  plugins: mf.plugins,
+  devServer: { ...mf.devServer, host: 'local.dev-example.com' },
+};
+```
+
+The skeleton supplies `mode`, `target`, `devtool`, `cache`, `experiments.cache`, `stats`, `ignoreWarnings`, base `resolve.extensions`/alias, and `DefinePlugin` (`process.env.NODE_ENV`), `CssExtractRspackPlugin`, `ProgressPlugin`. `mode`/`devtool` follow `NODE_ENV` (`rspack build` defaults it to `production`; dev uses `eval-source-map`).
+
+Merge semantics come from the CLI (`rspack-merge`), not from this package: objects are deep-merged, arrays are concatenated base-first without deduplication, and simple values from the app win. Override with simple values (`mode`, `devtool`) or individual object fields (`experiments: { cache: false }`, `stats: { modules: true }`); array entries (`plugins`, `ignoreWarnings`, `resolve.extensions`) are appended, never replaced, so only list what the base does not already contain.
+
+Two base defaults are worth knowing: `ignoreWarnings: [() => true]` silences all build warnings for parity with the host, and `process.env.NODE_ENV` is defined from `NODE_ENV`. The first registered definition of a key wins, so do not redefine `process.env.NODE_ENV` in the app.
+
+Host-only configuration is deliberately absent: multi-entry, SharedWorker, asset copy, local proxies, and the diagnostic/enhancement plugins (`ReactRefreshPlugin`, `RetryChunkLoadPlugin`, `RsdoctorRspackPlugin`, `TsCheckerRspackPlugin`, code-inspector).
+
 ## Doctor
 
 ```bash
