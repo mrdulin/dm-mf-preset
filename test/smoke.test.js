@@ -327,6 +327,31 @@ try {
   );
   assert.deepStrictEqual(devConfig.plugins[0].options, { 'process.env.NODE_ENV': '"development"' });
 
+  // optimization 基线随骨架下发：minimizer 组合 + vendors/styles cacheGroups
+  assert.deepStrictEqual(
+    devConfig.optimization.minimizer.map((plugin) => plugin.__class),
+    ['SwcJsMinimizerRspackPlugin', 'LightningCssMinimizerRspackPlugin'],
+  );
+  // CSS 兼容目标取子应用基线 48，而不是宿主的 49；errorRecovery 与宿主一致
+  assert.deepStrictEqual(devConfig.optimization.minimizer[1].options.minimizerOptions, {
+    targets: 'chrome >= 48',
+    errorRecovery: false,
+  });
+  assert.strictEqual(devConfig.optimization.splitChunks.chunks, 'all');
+  assert.deepStrictEqual(Object.keys(devConfig.optimization.splitChunks.cacheGroups), ['vendors', 'styles']);
+  assert.strictEqual(devConfig.optimization.splitChunks.cacheGroups.vendors.name, 'vendors');
+  assert.strictEqual(devConfig.optimization.splitChunks.cacheGroups.styles.name, 'styles');
+  assert.strictEqual(devConfig.optimization.splitChunks.cacheGroups.styles.enforce, true);
+  // 宿主身份判断不进骨架：chunk 过滤若带函数，dump 会把它序列化成 [function]；入口名也可能被写进判据
+  const serializedOptimization = JSON.stringify(devConfig.optimization);
+  assert.ok(!serializedOptimization.includes('[function]'), 'optimization 不应包含函数判据');
+  assert.ok(!serializedOptimization.includes('websocketService'), 'optimization 不应含宿主 SharedWorker 入口名');
+  assert.ok(!('chunks' in devConfig.optimization.splitChunks.cacheGroups.vendors), 'vendors 应复用顶层 chunks');
+  assert.ok(!('chunks' in devConfig.optimization.splitChunks.cacheGroups.styles), 'styles 应复用顶层 chunks');
+  // 两个分组的 test 都命中 node_modules 的 CSS，vendors 靠默认 priority（高于 styles 的 -10）胜出
+  assert.ok(!('priority' in devConfig.optimization.splitChunks.cacheGroups.vendors), 'vendors 应保持默认 priority');
+  assert.strictEqual(devConfig.optimization.splitChunks.cacheGroups.styles.priority, -10);
+
   // 反向断言：基础配置不含宿主定制，也不含诊断/增强插件
   assert.ok(!('extends' in devConfig), 'extends 不应出现在 CLI 合并结果里');
   assert.deepStrictEqual(devConfig.output, {}, '基础配置不应提供 output');
@@ -355,6 +380,116 @@ try {
   assert.deepStrictEqual(prodConfig.plugins[0].options, { 'process.env.NODE_ENV': '"production"' });
 } finally {
   extendsFixture.cleanup();
+}
+
+// --- optimization 基线在真实产物上的表现：压缩与 chunk 划分，且可被简单值关闭 ---
+
+// vendors cacheGroup 没有 enforce，受 splitChunks 默认 minSize（20KB）约束；
+// 这里用重复声明把 node_modules 的 CSS 撑到 minSize 之上，才有独立的 vendors chunk 可断言。
+const vendorCss = Array.from({ length: 2000 }, (_, index) => `.vendor-${index} { color: blue; }`).join('\n');
+
+// 两份 fixture 配置只差 optimization 一行，其余骨架共用
+const optimizationFixtureConfig = (comment, optimizationLines = []) =>
+  [
+    comment,
+    'module.exports = {',
+    `  extends: '${cliSeam.PRESET_PACKAGE_NAME}/rspack.base',`,
+    '  context: __dirname,',
+    "  entry: './src/index.js',",
+    '  output: {',
+    "    path: require('node:path').join(__dirname, 'dist'),",
+    "    filename: '[name].js',",
+    "    publicPath: '/',",
+    "    uniqueName: 'optimizationFixture',",
+    '  },',
+    // CSS 静态链由后续 slice 提供；这里用 rspack 原生 CSS 模块类型把样式接进构建，不依赖 loader
+    "  module: { rules: [{ test: /\\.css$/, type: 'css' }] },",
+    ...optimizationLines,
+    '};',
+  ].join('\n');
+
+const optimizationFixture = cliSeam.createFixtureApp({
+  'package.json': JSON.stringify({ name: 'optimization-fixture', version: '1.0.0', private: true }, null, 2),
+  'src/index.js': [
+    "import './app.css';",
+    "import 'fake-pkg/styles.css';",
+    "import { computeSomethingWithLongName } from './lib';",
+    'console.log(computeSomethingWithLongName(1));',
+  ].join('\n'),
+  // 注释与长变量名用于判断 JS 是否被压缩：压缩后两者都不该留在产物里
+  'src/lib.js': [
+    '// PRESET_MINIFY_COMMENT',
+    'export function computeSomethingWithLongName(value) {',
+    '  const intermediateVariable = value * 2;',
+    '  return intermediateVariable + 1;',
+    '}',
+  ].join('\n'),
+  // #ff0000 用于判断 CSS 是否被压缩：压缩后会被 lightningcss 改写成更短的颜色字面量
+  'src/app.css': '.app { color: #ff0000; }\n',
+  'node_modules/fake-pkg/package.json': JSON.stringify({ name: 'fake-pkg', version: '1.0.0', main: 'index.js' }),
+  'node_modules/fake-pkg/index.js': 'module.exports = 1;\n',
+  'node_modules/fake-pkg/styles.css': `${vendorCss}\n`,
+  'rspack.config.js': optimizationFixtureConfig('// 继承 optimization 基线：不写任何 optimization'),
+  'rspack.no-optimization.config.js': optimizationFixtureConfig(
+    '// 关闭基线只允许简单值；同时故意写空的 minimizer 数组，锁住「数组只拼接、删不掉基础项」的契约',
+    ['  optimization: { minimize: false, splitChunks: false, minimizer: [] },'],
+  ),
+});
+
+const optimizationDist = path.join(optimizationFixture.dir, 'dist');
+
+try {
+  const prodEnv = { NODE_ENV: 'production' };
+  const build = cliSeam.runBuild(optimizationFixture.dir, { env: prodEnv });
+  assert.strictEqual(build.status, 0, `optimization fixture build failed:\n${build.stdout}\n${build.stderr}`);
+
+  // chunk 划分：node_modules 的 CSS 进 vendors，应用 CSS 进 styles，都不并回入口
+  assert.ok(!fs.existsSync(path.join(optimizationDist, 'main.css')), '拆分生效时入口不应再产出 main.css');
+  const stylesCss = fs.readFileSync(path.join(optimizationDist, 'styles.css'), 'utf8');
+  const vendorsCss = fs.readFileSync(path.join(optimizationDist, 'vendors.css'), 'utf8');
+  assert.ok(stylesCss.includes('.app'), 'styles.css 应包含应用样式');
+  assert.ok(vendorsCss.includes('.vendor-0'), 'vendors.css 应包含 node_modules 的样式');
+  assert.ok(!stylesCss.includes('#ff0000'), 'CSS 应被压缩：颜色字面量被改写成更短形式');
+
+  // 代码压缩：注释被删除、局部变量名被混淆
+  const minifiedJs = fs.readFileSync(path.join(optimizationDist, 'main.js'), 'utf8');
+  assert.ok(!minifiedJs.includes('PRESET_MINIFY_COMMENT'), 'JS 应被压缩：注释被删除');
+  assert.ok(!minifiedJs.includes('intermediateVariable'), 'JS 应被压缩：局部变量名被混淆');
+
+  const noOptimizationConfigFile = 'rspack.no-optimization.config.js';
+  const noOptimizationConfig = cliSeam.loadCliConfig(optimizationFixture.dir, {
+    configFile: noOptimizationConfigFile,
+    env: prodEnv,
+  });
+  // 简单值覆盖在 CLI 合并结果里生效
+  assert.strictEqual(noOptimizationConfig.optimization.minimize, false);
+  assert.strictEqual(noOptimizationConfig.optimization.splitChunks, false);
+  // 数组只拼接不去重：应用写空的 minimizer 数组也删不掉基础项，只能靠 minimize:false 停用
+  assert.deepStrictEqual(
+    noOptimizationConfig.optimization.minimizer.map((plugin) => plugin.__class),
+    ['SwcJsMinimizerRspackPlugin', 'LightningCssMinimizerRspackPlugin'],
+  );
+
+  // 关掉基线后重建：产物不再有分组 chunk，也不再被压缩
+  fs.rmSync(optimizationDist, { recursive: true, force: true });
+  const noOptimizationBuild = cliSeam.runBuild(optimizationFixture.dir, {
+    configFile: noOptimizationConfigFile,
+    env: prodEnv,
+  });
+  assert.strictEqual(
+    noOptimizationBuild.status,
+    0,
+    `no-optimization fixture build failed:\n${noOptimizationBuild.stdout}\n${noOptimizationBuild.stderr}`,
+  );
+  assert.ok(!fs.existsSync(path.join(optimizationDist, 'styles.css')), '关闭 splitChunks 后不应再有 styles 分组产物');
+  assert.ok(!fs.existsSync(path.join(optimizationDist, 'vendors.css')), '关闭 splitChunks 后不应再有 vendors 分组产物');
+  const mergedCss = fs.readFileSync(path.join(optimizationDist, 'main.css'), 'utf8');
+  assert.ok(mergedCss.includes('#ff0000'), '关闭 minimize 后 CSS 不应被压缩');
+  const rawJs = fs.readFileSync(path.join(optimizationDist, 'main.js'), 'utf8');
+  assert.ok(rawJs.includes('PRESET_MINIFY_COMMENT'), '关闭 minimize 后 JS 注释应保留');
+  assert.ok(rawJs.includes('intermediateVariable'), '关闭 minimize 后 JS 变量名不应被混淆');
+} finally {
+  optimizationFixture.cleanup();
 }
 
 console.log(`smoke passed: ${findings.length} findings (${errors.length} errors), ${badRules.length} negative findings`);

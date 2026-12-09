@@ -50,7 +50,11 @@ module.exports = {
 };
 ```
 
-The skeleton supplies `mode`, `target`, `devtool`, `cache`, `experiments.cache`, `stats`, `ignoreWarnings`, base `resolve.extensions`/alias, and `DefinePlugin` (`process.env.NODE_ENV`), `CssExtractRspackPlugin`, `ProgressPlugin`. `mode`/`devtool` follow `NODE_ENV` (`rspack build` defaults it to `production`; dev uses `eval-source-map`).
+The skeleton supplies `mode`, `target`, `devtool`, `cache`, `experiments.cache`, `stats`, `ignoreWarnings`, `optimization`, base `resolve.extensions`/alias, and `DefinePlugin` (`process.env.NODE_ENV`), `CssExtractRspackPlugin`, `ProgressPlugin`. `mode`/`devtool` follow `NODE_ENV` (`rspack build` defaults it to `production`; dev uses `eval-source-map`).
+
+`optimization` mirrors the host's production baseline: `SwcJsMinimizerRspackPlugin` plus `LightningCssMinimizerRspackPlugin` (`targets: 'chrome >= 48'`, `errorRecovery: false`), and `splitChunks` with `chunks: 'all'` plus the `vendors` (CSS from `node_modules`) and `styles` (all css/scss, `enforce: true`, `priority: -10`) cache groups. Only the host-specific parts are dropped: the SharedWorker/container-name chunk filters stay in the host, the CSS target is 48 (the sub-app baseline) instead of the host's 49, and the `pdf-dist` minimizer exclusion is not carried over. `vendors` has no `enforce`, so it obeys the default `minSize`; `styles` outranks it only for files below that size, which therefore still end up in a separate `styles` chunk.
+
+Turn the baseline off with simple values — `optimization: { minimize: false }`, `optimization: { splitChunks: false }`, or both. Array concatenation cannot delete entries: even `optimization: { minimizer: [] }` leaves the base plugins in the merged array; they are simply not run when `minimize` is false. The CSS target inside the minimizer cannot be overridden for the same reason — it is a fixed lower bound, so an app whose CSS chain targets something newer only gets extra downleveling.
 
 Merge semantics come from the CLI (`rspack-merge`), not from this package: objects are deep-merged, arrays are concatenated base-first without deduplication, and simple values from the app win. Override with simple values (`mode`, `devtool`) or individual object fields (`experiments: { cache: false }`, `stats: { modules: true }`); array entries (`plugins`, `ignoreWarnings`, `resolve.extensions`) are appended, never replaced, so only list what the base does not already contain.
 
