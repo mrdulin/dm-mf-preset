@@ -21,6 +21,8 @@ const {
   LightningCssMinimizerRspackPlugin,
 } = rspack;
 
+const { CORS_HEADERS } = require('./dev-server-headers');
+
 const isProduction = process.env.NODE_ENV === 'production';
 // CSS 兼容目标取子应用基线 chrome 48，而不是宿主的 chrome 49：宿主的写法会改变现有子应用的
 // CSS 产出（见 ADR 0002），骨架只保留两边都验证过的下限。
@@ -155,6 +157,22 @@ module.exports = {
     alias: {
       'react/jsx-runtime': 'react/jsx-runtime.js',
     },
+  },
+  // devServer 通用项：跨源加载 remoteEntry 所需的 CORS 头、关闭编译错误浮层、前端路由刷新回落。
+  // extends 对对象做深合并，应用侧同名字段覆盖这里的值、未覆盖的字段继续生效，所以应用可以只改
+  // overlay 的一个字段或追加自己的 proxy 数组，而不会丢掉 CORS 头。
+  // 主机、端口、证书读取（server）与本地 proxy 属于应用身份，基础配置一律不提供：端口与
+  // allowedHosts 由 MF 工厂给出，证书要在 dev serve 时读本地文件、build 在 CI 上不能读。
+  // 注意对象合并只能覆盖、不能删除：应用也无法把这里的某个键置空，默认值必须是所有应用都能接受的值。
+  devServer: {
+    // 与 MF 工厂共用同一份头，避免两处取值漂移后合并结果取决于谁覆盖谁
+    headers: CORS_HEADERS,
+    client: {
+      // 与宿主一致关掉错误/警告浮层，避免本地调试被遮挡。宿主另外把 runtimeErrors 也关掉
+      // （antd 的 ResizeObserver 循环告警），那是宿主对自身依赖的 workaround，不下沉成默认值。
+      overlay: { errors: false, warnings: false },
+    },
+    historyApiFallback: true,
   },
   plugins: [
     // 只定义 NODE_ENV；API_ENV/CONFIG_ENV 等应用身份相关的常量由应用自己的 DefinePlugin 补充。

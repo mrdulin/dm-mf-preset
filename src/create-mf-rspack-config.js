@@ -1,3 +1,5 @@
+const { CORS_HEADERS } = require('./dev-server-headers');
+
 const DEFAULT_SHARED_VERSIONS = {
   react: '16.14.0',
   'react-dom': '16.14.0',
@@ -18,11 +20,8 @@ const DEFAULT_SHARED = Object.keys(DEFAULT_SHARED_VERSIONS).reduce((shared, name
 
 const FORCED_DEV_SERVER = {
   allowedHosts: 'all',
-  headers: {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
-    'Access-Control-Allow-Headers': '*',
-  },
+  // 与基础配置共用同一份 CORS 头：子应用既继承骨架、又调用工厂时，两份值不会各说各话
+  headers: CORS_HEADERS,
 };
 
 function buildSharedConfig(opts) {

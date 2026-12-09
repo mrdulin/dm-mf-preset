@@ -50,7 +50,7 @@ module.exports = {
 };
 ```
 
-The skeleton supplies `mode`, `target`, `devtool`, `cache`, `experiments.cache`, `stats`, `ignoreWarnings`, `optimization`, base `resolve.extensions`/alias, `module.rules` for `.css` and assets, `resolveLoader`, and `DefinePlugin` (`process.env.NODE_ENV`), `CssExtractRspackPlugin`, `ProgressPlugin`. `mode`/`devtool` follow `NODE_ENV` (`rspack build` defaults it to `production`; dev uses `eval-source-map`).
+The skeleton supplies `mode`, `target`, `devtool`, `cache`, `experiments.cache`, `stats`, `ignoreWarnings`, `optimization`, base `resolve.extensions`/alias, `module.rules` for `.css` and assets, `resolveLoader`, `devServer` (CORS headers, overlay off, `historyApiFallback`), and `DefinePlugin` (`process.env.NODE_ENV`), `CssExtractRspackPlugin`, `ProgressPlugin`. `mode`/`devtool` follow `NODE_ENV` (`rspack build` defaults it to `production`; dev uses `eval-source-map`).
 
 The `.css` chain is `CssExtractRspackPlugin.loader` → `css-loader` → `builtin:lightningcss-loader` → `postcss-loader`; the asset rules mirror the host (images `asset` with an 8 KB inline threshold, fonts and `.wasm` as `asset/resource`). Only `.css` is handled here: the scss rule (CSS Module prefix) and the swc rule stay in the app, because the CLI concatenates `module.rules` and a second rule for the same file would double-process it. PostCSS config is not path-pinned; `postcss-loader` discovers the app's `postcss.config.js` from the CSS file's directory upwards.
 
@@ -70,6 +70,8 @@ One value drives both the static chain and the CSS minimizer, so a raised target
 Turn the baseline off with simple values — `optimization: { minimize: false }`, `optimization: { splitChunks: false }`, or both. Array concatenation cannot delete entries: even `optimization: { minimizer: [] }` leaves the base plugins in the merged array; they are simply not run when `minimize` is false.
 
 Merge semantics come from the CLI (`rspack-merge`), not from this package: objects are deep-merged, arrays are concatenated base-first without deduplication, and simple values from the app win. Override with simple values (`mode`, `devtool`) or individual object fields (`experiments: { cache: false }`, `stats: { modules: true }`); array entries (`plugins`, `ignoreWarnings`, `resolve.extensions`) are appended, never replaced, so only list what the base does not already contain.
+
+`devServer` follows the same object merge, so the base contributes the CORS headers, `client.overlay` and `historyApiFallback` while the app keeps its own `host`, `port`, certificate (`server`) and `proxy`; apps only override what differs, e.g. `devServer: { client: { overlay: { warnings: true } } }` keeps `errors: false` from the base. Merging can only override, never delete: an inherited `devServer` key cannot be removed, which is why the base defaults are limited to values every app can live with.
 
 Two base defaults are worth knowing: `ignoreWarnings: [() => true]` silences all build warnings for parity with the host, and `process.env.NODE_ENV` is defined from `NODE_ENV`. The first registered definition of a key wins, so do not redefine `process.env.NODE_ENV` in the app.
 

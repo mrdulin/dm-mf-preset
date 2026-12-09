@@ -202,7 +202,16 @@ const cliFixture = cliSeam.createFixtureApp({
     '  stats: { modules: true },',
     '  ignoreWarnings: [() => false],',
     "  plugins: [new DefinePlugin({ FIXTURE_ENV: JSON.stringify('fixture') }), ...mf.plugins],",
-    '  devServer: mf.devServer,',
+    '  // 应用侧补自己的 devServer 内容：主机、证书读取与本地 proxy 都归应用，',
+    '  // overlay 只做局部覆盖；基础配置的 CORS 头、historyApiFallback 在 CLI 深合并后仍然生效',
+    '  devServer: {',
+    '    ...mf.devServer,',
+    '    host: "local.fixture.test",',
+    '    server: { type: "https", options: {} },',
+    '    proxy: [{ context: ["/local-api"], target: "http://127.0.0.1:18080" }],',
+    '    // 只覆盖 overlay 的一个字段：对象递归合并，基础配置关掉的 errors 仍是 false',
+    '    client: { overlay: { warnings: true } },',
+    '  },',
     '};',
   ].join('\n'),
 });
@@ -260,10 +269,23 @@ try {
     assert.strictEqual(mfOptions.shared[name].singleton, true, `${name} should be singleton`);
   }
 
-  // MF 工厂的 devServer 值同样穿过 CLI 合并保留下来
+  // devServer 三方同时生效：端口与 allowedHosts 来自 MF 工厂（工厂的 headers 与基础配置同源，
+  // 断言的是它没被合并改写），基础配置独有的项在应用提供了 devServer 之后仍然保留
   assert.strictEqual(cliConfig.devServer.port, 3111);
   assert.strictEqual(cliConfig.devServer.allowedHosts, FORCED_DEV_SERVER.allowedHosts);
   assert.deepStrictEqual(cliConfig.devServer.headers, FORCED_DEV_SERVER.headers);
+  assert.strictEqual(cliConfig.devServer.historyApiFallback, true);
+  // 对象递归合并：应用只改 warnings，基础配置关掉的 errors 不被带回
+  assert.deepStrictEqual(cliConfig.devServer.client.overlay, { errors: false, warnings: true });
+  // 主机与证书读取属于应用身份：应用给了什么就保留什么，基础配置不参与
+  assert.strictEqual(cliConfig.devServer.host, 'local.fixture.test');
+  assert.deepStrictEqual(cliConfig.devServer.server, { type: 'https', options: {} });
+  // 基础配置不贡献任何 proxy 项，应用的代理数组原样保留
+  assert.deepStrictEqual(
+    cliConfig.devServer.proxy,
+    [{ context: ['/local-api'], target: 'http://127.0.0.1:18080' }],
+    '基础配置不提供 proxy，应用自己的代理项应原样保留',
+  );
 } finally {
   cliFixture.cleanup();
 }
@@ -319,6 +341,21 @@ try {
   assert.strictEqual(devConfig.resolve.alias['react/jsx-runtime'], 'react/jsx-runtime.js');
   assert.strictEqual(devConfig.ignoreWarnings.length, 1);
 
+  // devServer 通用项：只提供跨源加载所需的 CORS 头、关闭 overlay 与 historyApiFallback。
+  // 键集合必须锁死：主机、端口、证书读取（server）与本地 proxy 都属于应用身份
+  assert.deepStrictEqual(
+    Object.keys(devConfig.devServer).sort(),
+    ['client', 'headers', 'historyApiFallback'],
+    '基础配置只应提供 devServer 通用项',
+  );
+  assert.deepStrictEqual(devConfig.devServer.headers, {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Headers': '*',
+  });
+  assert.deepStrictEqual(devConfig.devServer.client, { overlay: { errors: false, warnings: false } });
+  assert.strictEqual(devConfig.devServer.historyApiFallback, true);
+
   // 通用插件与顺序：DefinePlugin → CssExtractRspackPlugin → ProgressPlugin
   assert.strictEqual(devConfig.plugins.length, 3, '基础配置只注册通用插件');
   assert.deepStrictEqual(
@@ -356,7 +393,6 @@ try {
   assert.ok(!('extends' in devConfig), 'extends 不应出现在 CLI 合并结果里');
   assert.deepStrictEqual(devConfig.output, {}, '基础配置不应提供 output');
   assert.ok(!('entry' in devConfig), '基础配置不应提供 entry');
-  assert.ok(!('devServer' in devConfig), '基础配置不应提供 devServer');
   for (const className of [
     'ReactRefreshPlugin',
     'RetryChunkLoadPlugin',
