@@ -24,9 +24,16 @@ const {
 const isProduction = process.env.NODE_ENV === 'production';
 // CSS 兼容目标取子应用基线 chrome 48，而不是宿主的 chrome 49：宿主的写法会改变现有子应用的
 // CSS 产出（见 ADR 0002），骨架只保留两边都验证过的下限。
-// 该取值写在 minimizer 数组里，extends 只拼接数组，应用改不了它；方向是比应用自己的 CSS 链目标
-// 更保守（多降级而不是少降级），所以不需要提供覆盖入口。
-const CSS_TARGETS = 'chrome >= 48';
+// 静态链与 minimizer 共用一个值，避免链上放行、压缩时又降级回更旧目标。
+// 该值写在 rules / minimizer 数组里，extends 只拼接数组、改不动它，应用只能在加载基础配置前
+// 改写 process.env.MF_CSS_TARGETS 覆盖：CLI 先执行应用自己的配置、再加载被继承的基础配置。
+const CSS_TARGETS = process.env.MF_CSS_TARGETS || 'chrome >= 48';
+
+// 构建 loader 由 preset 自身依赖提供（见 ADR 0005）：这里直接用 require.resolve 的结果，
+// 应用侧不需要安装 css-loader / postcss-loader / sass-loader，也不会被应用自己装的版本顶掉。
+const cssLoaderPath = require.resolve('css-loader');
+const postcssLoaderPath = require.resolve('postcss-loader');
+const sassLoaderPath = require.resolve('sass-loader');
 
 module.exports = {
   mode: isProduction ? 'production' : 'development',
@@ -53,6 +60,8 @@ module.exports = {
     minimizer: [
       new SwcJsMinimizerRspackPlugin(),
       // errorRecovery 与宿主一致：CSS 压缩失败时中断构建，而不是产出被截断的样式。
+      // targets 与静态 CSS 链共用 CSS_TARGETS：应用覆盖 MF_CSS_TARGETS 时两边一起跟随，
+      // 否则链上放行的语法会在压缩阶段又被降级回更旧的目标。
       new LightningCssMinimizerRspackPlugin({
         minimizerOptions: { targets: CSS_TARGETS, errorRecovery: false },
       }),
@@ -64,8 +73,9 @@ module.exports = {
       // cacheGroups 不再各自写 chunks，复用上面的 'all'，避免把宿主容器名写进判据。
       cacheGroups: {
         // 两个分组的 test 都命中 node_modules 的 CSS，靠 priority 分胜负：vendors 用默认 0，
-        // styles 显式 -10。vendors 没开 enforce，仍受 minSize 约束，所以体积不够时 node_modules 的
-        // CSS 会落到 styles（styles 的 enforce 让小于默认 minSize 的样式文件也能拆出来）。
+        // styles 显式 -10。vendors 没开 enforce，仍受默认 minSize 约束；经过 css-loader 的 CSS 是
+        // css/mini-extract 伪模块、rspack 不给它计体积，所以实际产出里 node_modules 的样式由
+        // styles 的 enforce 一起拆走（宿主同一分组配置的有效行为一致，分组本身仍按宿主保留）。
         vendors: {
           name: 'vendors',
           test: /[\\/]node_modules[\\/].*\.css$/,
@@ -78,6 +88,66 @@ module.exports = {
         },
       },
     },
+  },
+  // 应用侧的 scss 规则留在应用里，但它的 loader 名（'sass-loader'、'css-loader'）也要能从 preset 解析，
+  // 应用才不用再安装这些构建包。用 alias 而不是给 resolveLoader.modules 加目录：npm 提升与 pnpm
+  // 虚拟存储下「preset 的依赖」并不总在同一个 node_modules 里，按目录查找会在 pnpm 布局下失效。
+  // alias 命中后应用自装的同名 loader 会被忽略，loader 版本随 preset 下发。
+  resolveLoader: {
+    alias: {
+      'css-loader': cssLoaderPath,
+      'postcss-loader': postcssLoaderPath,
+      'sass-loader': sassLoaderPath,
+    },
+  },
+  module: {
+    rules: [
+      // 静态 CSS 链：只负责 .css。scss 规则带 CSS Module 前缀，属于参数化差异，由应用自己提供；
+      // 这里再写一条 .scss 规则会让同一个文件被两条同类规则命中（extends 的规则数组只拼接不去重）。
+      // loader 顺序与宿主一致：postcss → lightningcss → css-loader → CssExtract。
+      {
+        test: /\.css$/,
+        use: [
+          CssExtractRspackPlugin.loader,
+          cssLoaderPath,
+          {
+            loader: 'builtin:lightningcss-loader',
+            options: {
+              targets: CSS_TARGETS,
+            },
+          },
+          // 不传 config 路径：postcss 配置属于参数化差异，交给 postcss-load-config 从资源所在
+          // 目录向上发现应用自己的 postcss.config.js；找不到配置时按空插件处理，不中断构建。
+          postcssLoaderPath,
+        ],
+      },
+      {
+        test: /\.(png|jpg|gif|svg)$/i,
+        type: 'asset',
+        parser: {
+          dataUrlCondition: {
+            maxSize: 8 * 1024,
+          },
+        },
+        generator: {
+          filename: 'images/[name].[hash:8][ext]',
+        },
+      },
+      {
+        test: /\.(woff|woff2|eot|ttf|otf)$/,
+        type: 'asset/resource',
+        generator: {
+          filename: 'fonts/[hash][ext][query]',
+        },
+      },
+      {
+        test: /\.wasm$/,
+        type: 'asset/resource',
+        generator: {
+          filename: 'wasm/[name].[hash:8][ext]',
+        },
+      },
+    ],
   },
   resolve: {
     extensions: ['.js', '.ts', '.tsx', '.scss'],

@@ -402,8 +402,8 @@ const optimizationFixtureConfig = (comment, optimizationLines = []) =>
     "    publicPath: '/',",
     "    uniqueName: 'optimizationFixture',",
     '  },',
-    // CSS 静态链由后续 slice 提供；这里用 rspack 原生 CSS 模块类型把样式接进构建，不依赖 loader
-    "  module: { rules: [{ test: /\\.css$/, type: 'css' }] },",
+    // .css 的静态链由基础配置提供，fixture 不再自带 .css 规则：extends 的规则数组只拼接不去重，
+    // 两处都声明会让同一个文件被两条规则命中（这里的断言对象只是 optimization）。
     ...optimizationLines,
     '};',
   ].join('\n');
@@ -443,13 +443,17 @@ try {
   const build = cliSeam.runBuild(optimizationFixture.dir, { env: prodEnv });
   assert.strictEqual(build.status, 0, `optimization fixture build failed:\n${build.stdout}\n${build.stderr}`);
 
-  // chunk 划分：node_modules 的 CSS 进 vendors，应用 CSS 进 styles，都不并回入口
+  // chunk 划分：CSS 走基础配置的静态链（css-loader + CssExtract）后是 css/mini-extract 模块，
+  // rspack 不为这类模块计体积，没有 enforce 的 vendors 分组被 minSize 挡掉，styles 的 enforce
+  // 把应用样式与 node_modules 样式一起拆进 styles chunk（宿主配置的同一分组行为一致）。
   assert.ok(!fs.existsSync(path.join(optimizationDist, 'main.css')), '拆分生效时入口不应再产出 main.css');
+  assert.ok(!fs.existsSync(path.join(optimizationDist, 'vendors.css')), 'minSize 会挡住没有 enforce 的 vendors 分组');
   const stylesCss = fs.readFileSync(path.join(optimizationDist, 'styles.css'), 'utf8');
-  const vendorsCss = fs.readFileSync(path.join(optimizationDist, 'vendors.css'), 'utf8');
   assert.ok(stylesCss.includes('.app'), 'styles.css 应包含应用样式');
-  assert.ok(vendorsCss.includes('.vendor-0'), 'vendors.css 应包含 node_modules 的样式');
-  assert.ok(!stylesCss.includes('#ff0000'), 'CSS 应被压缩：颜色字面量被改写成更短形式');
+  assert.ok(stylesCss.includes('.vendor-0'), 'styles.css 应包含 node_modules 的样式');
+  // 压缩标记用格式化空白而不是颜色字面量：static 链上的 lightningcss-loader 会把 #ff0000
+  // 规范成 red（与 minimize 无关），只有 minimizer 才会去掉选择器与声明之间的空白。
+  assert.ok(stylesCss.includes('.app{'), 'CSS 应被压缩：选择器与声明之间不留空白');
 
   // 代码压缩：注释被删除、局部变量名被混淆
   const minifiedJs = fs.readFileSync(path.join(optimizationDist, 'main.js'), 'utf8');
@@ -484,12 +488,204 @@ try {
   assert.ok(!fs.existsSync(path.join(optimizationDist, 'styles.css')), '关闭 splitChunks 后不应再有 styles 分组产物');
   assert.ok(!fs.existsSync(path.join(optimizationDist, 'vendors.css')), '关闭 splitChunks 后不应再有 vendors 分组产物');
   const mergedCss = fs.readFileSync(path.join(optimizationDist, 'main.css'), 'utf8');
-  assert.ok(mergedCss.includes('#ff0000'), '关闭 minimize 后 CSS 不应被压缩');
+  assert.ok(mergedCss.includes('.app {'), '关闭 minimize 后 CSS 应保留格式化空白');
+  // lightningcss-loader 会把重复声明合并成选择器列表，只断言内容回到入口 chunk
+  assert.ok(mergedCss.includes('.vendor-0'), '关闭 splitChunks 后 node_modules 样式应并回入口 chunk');
   const rawJs = fs.readFileSync(path.join(optimizationDist, 'main.js'), 'utf8');
   assert.ok(rawJs.includes('PRESET_MINIFY_COMMENT'), '关闭 minimize 后 JS 注释应保留');
   assert.ok(rawJs.includes('intermediateVariable'), '关闭 minimize 后 JS 变量名不应被混淆');
 } finally {
   optimizationFixture.cleanup();
+}
+
+// --- CSS 静态链与 preset 自持 loader（fixture 未安装任何构建依赖） ---
+
+// 把 dump 里的正则还原成可用于匹配文件名的 RegExp；rules[].test 被序列化成 { __regexp: '/\\.css$/' }
+function ruleMatches(rule, filename) {
+  const serialized = rule.test;
+  if (!serialized || typeof serialized.__regexp !== 'string') return false;
+  const text = serialized.__regexp;
+  const end = text.lastIndexOf('/');
+  return new RegExp(text.slice(1, end), text.slice(end + 1)).test(filename);
+}
+
+// 覆盖同一文件的规则数：swc/scss 规则属于参数化差异，只能有应用提供的那一条，
+// 基础配置再带一份同类规则会让同一文件被两条规则命中。
+function countMatchingRules(rules, filename) {
+  return rules.filter((rule) => ruleMatches(rule, filename)).length;
+}
+
+function findCssRule(cliConfig) {
+  const rules = cliConfig.module.rules.filter((rule) => ruleMatches(rule, 'app.css'));
+  assert.strictEqual(rules.length, 1, '断言 CSS 链前先确认每个文件只有一条命中规则');
+  return rules[0];
+}
+
+// lightningcss-loader 的构造参数以 loader 字符串区分，dump 后是 { loader, options }
+function findUseEntry(cssRule, loaderName) {
+  return cssRule.use.find((entry) => {
+    const loader = typeof entry === 'string' ? entry : entry.loader;
+    return typeof loader === 'string' && loader.includes(loaderName);
+  });
+}
+
+const presetPackage = require('../package.json');
+
+// 自持依赖：应用侧不再安装这些构建包，因此它们必须出现在 preset 自己的 dependencies 里
+for (const name of ['css-loader', 'postcss', 'postcss-loader', 'sass-loader', 'sass-embedded']) {
+  assert.ok(presetPackage.dependencies[name], `preset 应自持 ${name}`);
+}
+// @rspack/core 仍是 peer：构建核心必须与应用单实例，最低版本由 asyncStartup 与 extends 能力决定
+assert.strictEqual(presetPackage.peerDependencies['@rspack/core'], '>=1.7.4');
+assert.ok(!presetPackage.dependencies['@rspack/core'], '@rspack/core 不应成为 preset 的 dependencies');
+
+const cssFixtureConfig = (header, extraLines = []) =>
+  [
+    header,
+    'module.exports = {',
+    `  extends: '${cliSeam.PRESET_PACKAGE_NAME}/rspack.base',`,
+    '  context: __dirname,',
+    "  entry: './src/index.js',",
+    '  output: {',
+    "    path: require('node:path').join(__dirname, 'dist'),",
+    "    filename: '[name].js',",
+    "    uniqueName: 'cssFixture',",
+    '  },',
+    '  // 参数化规则留在应用：swc 与 scss 各一条；loader 名从 preset 的依赖解析，应用不安装它们',
+    '  module: { rules: [',
+    '    { test: /\\.(j|t)sx?$/, loader: "builtin:swc-loader", options: { env: { targets: "chrome >= 48" } } },',
+    '    { test: /\\.scss$/, use: ["css-loader", { loader: "sass-loader", options: { api: "modern-compiler" } }] },',
+    '  ] },',
+    ...extraLines,
+    '};',
+  ].join('\n');
+
+const cssFixture = cliSeam.createFixtureApp({
+  'package.json': JSON.stringify({ name: 'css-fixture', version: '1.0.0', private: true }, null, 2),
+  'src/index.js': [
+    "import './app.css';",
+    "import './app.scss';",
+    "import fontUrl from './font.woff2';",
+    "import imageUrl from './logo.svg';",
+    "import { typedValue } from './typed';",
+    'console.log(fontUrl, imageUrl, typedValue);',
+  ].join('\n'),
+  // user-select 用于观察静态链是否按目标加前缀；#ff0000 用于观察压缩
+  'src/app.css': '.app { color: #ff0000; user-select: none; }\n',
+  'src/app.scss': '$color: blue;\n.scss { color: $color; }\n',
+  'src/typed.tsx': 'export const typedValue: number = 42;\n',
+  'src/font.woff2': 'fake-font-bytes',
+  // 超过 dataUrlCondition 的 8KB，才会落成独立文件
+  'src/logo.svg': `<svg xmlns="http://www.w3.org/2000/svg">${'x'.repeat(9000)}</svg>`,
+  'rspack.config.js': cssFixtureConfig('// 默认配置：只声明 extends 与应用自己的参数化规则'),
+  'rspack.css-target.config.js': cssFixtureConfig(
+    // 应用在自己的配置顶部改写环境变量即可覆盖静态 CSS 兼容目标：
+    // CLI 先执行应用配置，再加载被继承的基础配置
+    "process.env.MF_CSS_TARGETS = 'chrome >= 60';",
+  ),
+});
+
+try {
+  const buildEnv = { NODE_ENV: 'production' };
+  // fixture 里只有 preset 的 junction：应用侧确实没有安装任何构建依赖
+  const fixtureNodeModules = path.join(cssFixture.dir, 'node_modules');
+  assert.deepStrictEqual(
+    fs.readdirSync(fixtureNodeModules).sort(),
+    ['@d-matrix'],
+    'fixture 只能有 preset 的链接，不能有构建依赖',
+  );
+  assert.ok(!fs.existsSync(path.join(fixtureNodeModules, 'sass-embedded')), 'fixture 不应安装 sass-embedded');
+
+  const build = cliSeam.runBuild(cssFixture.dir, { env: buildEnv });
+  assert.strictEqual(build.status, 0, `css fixture build failed:\n${build.stdout}\n${build.stderr}`);
+
+  const dist = path.join(cssFixture.dir, 'dist');
+  const distFiles = fs.readdirSync(dist);
+  assert.ok(distFiles.includes('main.js'), 'CSS fixture 应产出 main.js');
+  // asset 规则来自基础配置：图片走 asset（超过 8KB 落文件），字体走 asset/resource
+  assert.ok(distFiles.includes('images'), '基础配置的 asset 规则应产出 images 目录');
+  assert.ok(distFiles.includes('fonts'), '基础配置的 asset/resource 规则应产出 fonts 目录');
+
+  const readDist = (predicate) =>
+    distFiles
+      .filter((file) => predicate(file))
+      .map((file) => fs.readFileSync(path.join(dist, file), 'utf8'))
+      .join('\n');
+  const cssOutput = readDist((file) => file.endsWith('.css'));
+  // 静态链的目标生效：lightningcss 按 chrome 48 加 -webkit- 前缀，并把颜色规范化成 red
+  assert.ok(cssOutput.includes('.app'), '静态 CSS 链应产出应用样式');
+  assert.ok(cssOutput.includes('-webkit-user-select'), '静态 CSS 链应按目标加前缀');
+  assert.ok(!cssOutput.includes('#ff0000'), '静态 CSS 链应被 lightningcss 处理（颜色被规范化）');
+  // scss 由应用规则编译：规则里只写裸名 'css-loader' / 'sass-loader'，两个 loader 与 sass-embedded
+  // 都只在 preset 的依赖里，能编译出来就说明基础配置的 loader 解析生效（不锁具体的解析机制）
+  assert.ok(readDist((file) => /\.(js|css)$/.test(file)).includes('.scss'), 'scss 应被应用规则编译进产物');
+
+  const cssConfig = cliSeam.loadCliConfig(cssFixture.dir, { env: buildEnv });
+  const cssRule = findCssRule(cssConfig);
+  // loader 解析结果：绝对路径指向 preset 自己的依赖，而不是 fixture（fixture 里也没有）
+  const cssLoaderEntry = findUseEntry(cssRule, 'css-loader');
+  const postcssLoaderEntry = findUseEntry(cssRule, 'postcss-loader');
+  for (const [name, entry] of [
+    ['css-loader', cssLoaderEntry],
+    ['postcss-loader', postcssLoaderEntry],
+  ]) {
+    const loaderPath = typeof entry === 'string' ? entry : entry && entry.loader;
+    assert.ok(loaderPath, `CSS 链应包含 ${name}`);
+    assert.ok(path.isAbsolute(loaderPath), `${name} 应由 preset 解析成绝对路径`);
+    assert.ok(fs.existsSync(loaderPath), `${name} 的解析结果应真实存在`);
+    assert.ok(!loaderPath.startsWith(cssFixture.dir), `${name} 不应从 fixture 解析`);
+  }
+  // 静态链的默认 CSS 目标
+  const lightningEntry = findUseEntry(cssRule, 'lightningcss');
+  assert.deepStrictEqual(lightningEntry.options, { targets: 'chrome >= 48' });
+  // postcss 配置路径属于参数化差异：基础链不传 config，交给 postcss-load-config 自动发现
+  assert.strictEqual(
+    typeof postcssLoaderEntry === 'string' ? undefined : postcssLoaderEntry.options,
+    undefined,
+    '基础链不应固定 postcss 配置路径',
+  );
+
+  // 基础配置的 asset 规则
+  const assetRules = cssConfig.module.rules.filter((rule) => rule.type === 'asset' || rule.type === 'asset/resource');
+  assert.deepStrictEqual(
+    assetRules.map((rule) => rule.type),
+    ['asset', 'asset/resource', 'asset/resource'],
+  );
+  assert.deepStrictEqual(
+    assetRules.map((rule) => rule.generator && rule.generator.filename),
+    ['images/[name].[hash:8][ext]', 'fonts/[hash][ext][query]', 'wasm/[name].[hash:8][ext]'],
+  );
+
+  // 参数化规则只由应用提供：每个文件只有一条命中规则
+  assert.strictEqual(countMatchingRules(cssConfig.module.rules, 'app.css'), 1, '.css 只应命中基础链一条');
+  assert.strictEqual(countMatchingRules(cssConfig.module.rules, 'app.scss'), 1, '.scss 只应命中应用规则一条');
+  assert.strictEqual(countMatchingRules(cssConfig.module.rules, 'typed.tsx'), 1, '.tsx 只应命中应用规则一条');
+
+  // 应用覆盖静态 CSS 兼容目标：链与 minimizer 共用同一个目标值。
+  // 除了配置层面，还要在产物上验证目标真的变了：user-select 在 chrome 54 起不再需要 -webkit- 前缀，
+  // 目标抬到 60 后产物里不应再出现前缀（默认 48 的产物上面已断言带前缀）。
+  const cssTargetConfigFile = 'rspack.css-target.config.js';
+  fs.rmSync(dist, { recursive: true, force: true });
+  const overriddenBuild = cliSeam.runBuild(cssFixture.dir, { configFile: cssTargetConfigFile, env: buildEnv });
+  assert.strictEqual(
+    overriddenBuild.status,
+    0,
+    `css-target fixture build failed:\n${overriddenBuild.stdout}\n${overriddenBuild.stderr}`,
+  );
+  const overriddenCss = fs
+    .readdirSync(dist)
+    .filter((file) => file.endsWith('.css'))
+    .map((file) => fs.readFileSync(path.join(dist, file), 'utf8'))
+    .join('\n');
+  assert.ok(overriddenCss.includes('user-select:none'), '覆盖目标后仍应保留 user-select 声明');
+  assert.ok(!overriddenCss.includes('-webkit-user-select'), '覆盖目标后不应再按旧目标加前缀');
+
+  const cssTargetConfig = cliSeam.loadCliConfig(cssFixture.dir, { configFile: cssTargetConfigFile, env: buildEnv });
+  const overriddenCssRule = findCssRule(cssTargetConfig);
+  assert.deepStrictEqual(findUseEntry(overriddenCssRule, 'lightningcss').options, { targets: 'chrome >= 60' });
+  assert.strictEqual(cssTargetConfig.optimization.minimizer[1].options.minimizerOptions.targets, 'chrome >= 60');
+} finally {
+  cssFixture.cleanup();
 }
 
 console.log(`smoke passed: ${findings.length} findings (${errors.length} errors), ${badRules.length} negative findings`);
