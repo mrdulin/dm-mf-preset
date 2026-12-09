@@ -1,5 +1,11 @@
 # @d-matrix/mf-preset
 
+## 0.4.0
+
+### Minor Changes
+
+- 共享构建骨架随 0.4.0 发布就绪：新项目模板默认通过 `extends` 继承基础配置，生成后可直接完成 CLI build；`@module-federation/enhanced` 由 preset 自持（`2.9.4`）并从 peer 声明移除，doctor 不再要求走工厂的项目安装插件包（绕过工厂直接构造 `ModuleFederationPlugin` 且未安装时仍会报 `CONFIG-PLUGIN`）；包定位改为内部私有（`publishConfig` 与 changesets 均为 `restricted`），发布入口与凭证注入保持不变。
+
 ## 0.3.2
 
 ### Patch Changes

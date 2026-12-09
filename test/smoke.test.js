@@ -724,4 +724,113 @@ try {
   cssFixture.cleanup();
 }
 
+// --- 新项目模板：生成后只靠 extends 继承骨架即可完成 CLI build ---
+
+const templateSource = fs.readFileSync(path.join(__dirname, '..', 'templates', 'rspack.config.js'), 'utf8');
+
+const templateFixture = cliSeam.createFixtureApp(
+  {
+    'package.json': JSON.stringify(
+      {
+        name: 'template-fixture',
+        version: '0.1.0',
+        private: true,
+        // 生成的项目只声明 preset：MF 插件与 CSS loader 都由 preset 自持
+        dependencies: { '@d-matrix/mf-preset': require('../package.json').version },
+      },
+      null,
+      2,
+    ),
+    // 模拟脚手架生成：只替换模板里的容器名占位符，其余内容保持原样
+    'rspack.config.js': templateSource.replace(/mfeReplaceMe/g, 'mfeTemplateFixture'),
+    'src/index.tsx': "import './app.scss';\nimport { exportedValue } from './export-app';\nconsole.log(exportedValue);\n",
+    'src/export-app.tsx': 'export const exportedValue: number = 42;\n',
+    'src/app.scss': '.template-app { color: #ff0000; user-select: none; }\n',
+  },
+  // 生成的项目自己安装 peer 的构建核心：模板配置用它取 CssExtract 的 loader
+  { linkPackages: ['@rspack/core'] },
+);
+
+try {
+  const templateEnv = { NODE_ENV: 'production' };
+  const templateBuild = cliSeam.runBuild(templateFixture.dir, { env: templateEnv });
+  assert.strictEqual(
+    templateBuild.status,
+    0,
+    `template fixture build failed:\n${templateBuild.stdout}\n${templateBuild.stderr}`,
+  );
+
+  const templateDist = path.join(templateFixture.dir, 'main', 'dist');
+  const templateAssets = fs.readdirSync(templateDist);
+  // 入口文件名带 contenthash，按产物形态断言而不是固定文件名
+  assert.ok(
+    templateAssets.some((file) => /^main\.[a-f0-9]{8}\.js$/.test(file)),
+    `模板构建应产出带 hash 的入口文件：${templateAssets.join(', ')}`,
+  );
+  for (const asset of ['remoteEntry.js', 'mf-manifest.json']) {
+    assert.ok(fs.existsSync(path.join(templateDist, asset)), `模板构建产物缺失：${asset}`);
+  }
+  // scss 规则由应用提供、loader 由 preset 解析；类名前缀出现在产物里，证明 css-loader modules 真的跑过
+  const templateCss = fs
+    .readdirSync(templateDist)
+    .filter((file) => file.endsWith('.css'))
+    .map((file) => fs.readFileSync(path.join(templateDist, file), 'utf8'))
+    .join('\n');
+  assert.ok(templateCss.includes('mfeTemplateFixture'), '模板的 scss 规则应使用自己的 CSS Module 前缀');
+
+  const templateConfig = cliSeam.loadCliConfig(templateFixture.dir, { env: templateEnv });
+  // 骨架来自 extends：模板本身不写 mode/target/optimization，合并结果里应当齐全
+  assert.strictEqual(templateConfig.mode, 'production');
+  assert.deepStrictEqual(templateConfig.target, ['web', 'es5']);
+  assert.deepStrictEqual(
+    templateConfig.optimization.minimizer.map((plugin) => plugin.__class),
+    ['SwcJsMinimizerRspackPlugin', 'LightningCssMinimizerRspackPlugin'],
+  );
+  assert.strictEqual(templateConfig.output.uniqueName, 'mfeTemplateFixture');
+  assert.strictEqual(templateConfig.devServer.port, 3002);
+  // 参数化规则只由模板提供：同一文件不会被基础规则与自有规则同时命中
+  assert.strictEqual(countMatchingRules(templateConfig.module.rules, 'app.scss'), 1, '.scss 只应命中模板规则一条');
+  assert.strictEqual(countMatchingRules(templateConfig.module.rules, 'index.tsx'), 1, '.tsx 只应命中模板规则一条');
+  // scss 链的兼容目标由模板自己的 lightningcss 规则给出（压缩阶段也会按同一目标加前缀，
+  // 所以在产物上看不出这条规则是否存在，只能在合并后的配置上断言）
+  const templateScssRule = templateConfig.module.rules.find((rule) => ruleMatches(rule, 'app.scss'));
+  const templateLightning = findUseEntry(templateScssRule, 'lightningcss');
+  assert.ok(templateLightning, '模板的 scss 链应包含 lightningcss-loader');
+  assert.deepStrictEqual(templateLightning.options, { targets: 'chrome >= 48' });
+  // MF 插件由现有工厂给出且只注册一次
+  assert.strictEqual(cliSeam.findPlugins(templateConfig, 'ModuleFederationPlugin').length, 1);
+
+  // 生成的项目里没有 @module-federation/enhanced：插件由 preset 自持，doctor 不应再要求应用安装
+  const templateErrors = doctor(templateFixture.dir).filter((finding) => finding.level === 'error');
+  assert.deepStrictEqual(templateErrors, [], `模板项目的 doctor 错误：${JSON.stringify(templateErrors)}`);
+} finally {
+  templateFixture.cleanup();
+}
+
+// --- 0.4.0 发布就绪：内部私有定位与依赖/peer 声明 ---
+
+const releaseManifest = require('../package.json');
+// 只锁「不低于 0.4.0」，不锁精确版本：后续 patch/minor 发布不应让 npm test 变成发布阻塞点
+const [releaseMajor, releaseMinor] = releaseManifest.version.split('.').map(Number);
+assert.ok(
+  releaseMajor > 0 || releaseMinor >= 4,
+  `preset 版本应不低于 0.4.0，实际 ${releaseManifest.version}`,
+);
+// 内部私有：scoped 包以 restricted 发布，changesets 的发布声明与之保持一致
+assert.strictEqual(releaseManifest.publishConfig.access, 'restricted', '内部私有包不应以 public access 发布');
+assert.strictEqual(require('../.changeset/config.json').access, 'restricted');
+// 依赖归属：工厂实际 import 的 MF 插件由 preset 自持，应用只用 peer 的构建核心
+assert.ok(releaseManifest.dependencies['@module-federation/enhanced'], 'preset 应自持 MF 插件包');
+assert.ok(
+  !(releaseManifest.peerDependencies || {})['@module-federation/enhanced'],
+  'MF 插件由 preset 自持后不应再要求应用安装',
+);
+assert.strictEqual(releaseManifest.peerDependencies['@rspack/core'], '>=1.7.4');
+// 发布入口沿用既有凭证注入：dotenv 加载 .env → 校验 token → changeset publish
+assert.strictEqual(
+  releaseManifest.scripts.release,
+  'dotenv -e .env -- node scripts/check-token.js && dotenv -e .env -- changeset publish',
+  '发布入口不应改变既有凭证注入约定',
+);
+
 console.log(`smoke passed: ${findings.length} findings (${errors.length} errors), ${badRules.length} negative findings`);

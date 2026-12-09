@@ -1,6 +1,6 @@
 {
   "name": "@d-matrix/mf-preset",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Shared Rspack Module Federation preset, doctor and scaffolding for d-matrix MFEs",
   "main": "src/index.js",
   "types": "index.d.ts",
@@ -15,7 +15,7 @@
     "README.md"
   ],
   "publishConfig": {
-    "access": "public"
+    "access": "restricted"
   },
   "scripts": {
     "test": "node test/smoke.test.js",
@@ -24,10 +24,10 @@
     "release": "dotenv -e .env -- node scripts/check-token.js && dotenv -e .env -- changeset publish"
   },
   "peerDependencies": {
-    "@module-federation/enhanced": ">=2.9.0",
     "@rspack/core": ">=1.7.4"
   },
   "dependencies": {
+    "@module-federation/enhanced": "2.9.4",
     "css-loader": "5.2.6",
     "postcss": "8.5.2",
     "postcss-loader": "8.1.1",

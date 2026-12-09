@@ -4,7 +4,10 @@ const path = require('path');
 const { DEFAULT_SHARED } = require('./create-mf-rspack-config');
 
 const RULE_DEFS = {
-  'CONFIG-PLUGIN': { level: 'error', message: 'bundler=Rspack 需要 @module-federation/enhanced/rspack' },
+  'CONFIG-PLUGIN': {
+    level: 'error',
+    message: '未找到可用的 Module Federation 插件：走工厂时由 preset 自持，直接构造 ModuleFederationPlugin 时需应用安装 @module-federation/enhanced/rspack',
+  },
   'CONFIG-ASYNC-ENTRY': { level: 'error', message: 'experiments.asyncStartup 必须在 MF 插件内开启' },
   'CONFIG-EXPOSES-KEY': { level: 'error', message: 'exposes key 必须以 ./ 开头' },
   'CONFIG-EXPOSES-PATH': { level: 'error', message: 'exposes 路径不存在或扩展名不匹配' },
@@ -136,7 +139,6 @@ function doctor(root) {
   }
 
   const deps = Object.assign({}, pkg.dependencies, pkg.devDependencies);
-  if (!deps['@module-federation/enhanced']) push('CONFIG-PLUGIN');
 
   const configFile = findConfigFile(projectRoot);
   if (!configFile) {
@@ -151,6 +153,11 @@ function doctor(root) {
   }
 
   const usesPreset = text.includes('createMFRspackConfig');
+  // 插件包由 preset 自持：走工厂的项目不需要自己安装，只有绕过工厂、直接 import 或构造
+  // ModuleFederationPlugin 的配置才必须由应用侧安装——那份 import 由应用的构建解析。
+  const needsOwnPluginPackage =
+    !usesPreset && /@module-federation\/enhanced|new\s+ModuleFederationPlugin|ModuleFederationPluginV1/.test(text);
+  if (needsOwnPluginPackage && !deps['@module-federation/enhanced']) push('CONFIG-PLUGIN');
   const combined = blocks.join('\n');
   const hasExposes = blocks.some((block) => extractObjectBlock(block, 'exposes'));
 

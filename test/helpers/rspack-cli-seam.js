@@ -44,34 +44,57 @@ function getCliBin() {
   return cliBin;
 }
 
-// 建一个不含任何构建依赖的 fixture 应用，preset 仅通过 junction 可见
-function createFixtureApp(files) {
+function createLink(linkPath, target) {
+  fs.mkdirSync(path.dirname(linkPath), { recursive: true });
+  // Windows 上 junction 不需要管理员权限；POSIX 上 type 参数被忽略
+  fs.symlinkSync(target, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+  return linkPath;
+}
+
+// 建一个不含任何构建依赖的 fixture 应用，preset 仅通过 junction 可见。
+// linkPackages 用于「应用自己安装 peer」的场景：真实生成的项目会自装 `@rspack/core`，
+// 而 preset 的 dependencies 里不该出现它。默认不链接任何包，才能让「应用未安装构建依赖」
+// 这类断言真正生效。
+function createFixtureApp(files, options) {
+  const { linkPackages = [] } = options || {};
   requireBuildTooling();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-preset-cli-'));
-  const presetLink = path.join(dir, PRESET_LINK);
-  fs.mkdirSync(path.dirname(presetLink), { recursive: true });
-  try {
-    // Windows 上 junction 不需要管理员权限；POSIX 上 type 参数被忽略
-    fs.symlinkSync(REPO_ROOT, presetLink, process.platform === 'win32' ? 'junction' : 'dir');
-  } catch (error) {
-    throw new Error(`${LOG_PREFIX} 无法把 preset 暴露为 ${PRESET_PACKAGE_NAME}：${error.message}`);
-  }
+  const links = [];
+  // junction 指向仓库内的目录，先断开链接再递归删除，避免删除动作沿链接进入仓库
+  const removeLinks = () => {
+    for (const link of links) {
+      try {
+        fs.unlinkSync(link);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+  };
 
-  for (const [relativePath, content] of Object.entries(files)) {
-    const target = path.join(dir, relativePath);
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, content);
+  try {
+    // preset 就是仓库本身，按包名 require / extends 需要这条 junction（仓库自身的 node_modules 里没有自己）
+    links.push(createLink(path.join(dir, PRESET_LINK), REPO_ROOT));
+    for (const request of linkPackages) {
+      const packageDir = path.dirname(require.resolve(`${request}/package.json`, { paths: [REPO_ROOT] }));
+      links.push(createLink(path.join(dir, 'node_modules', ...request.split('/')), packageDir));
+    }
+
+    for (const [relativePath, content] of Object.entries(files)) {
+      const target = path.join(dir, relativePath);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content);
+    }
+  } catch (error) {
+    // 建到一半失败时也要清掉临时目录，否则断言失败会留下 mf-preset-cli-* 残留
+    removeLinks();
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw new Error(`${LOG_PREFIX} 无法准备 fixture 应用：${error.message}`);
   }
 
   return {
     dir,
     cleanup() {
-      // junction 指向仓库根，先断开链接再递归删除，避免删除动作沿链接进入仓库
-      try {
-        fs.unlinkSync(presetLink);
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-      }
+      removeLinks();
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };

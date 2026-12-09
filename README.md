@@ -5,8 +5,10 @@ Shared Rspack Module Federation preset, doctor and scaffolding for d-matrix MFEs
 ## Install
 
 ```bash
-npm install -D @d-matrix/mf-preset @module-federation/enhanced @rspack/core
+npm install -D @d-matrix/mf-preset @rspack/core
 ```
+
+`@module-federation/enhanced` is a preset dependency, so factory users do not install it. Configs that construct `ModuleFederationPlugin` directly (bypassing the factory) still need their own copy; without it `npx mf doctor` reports `CONFIG-PLUGIN`.
 
 ## Usage
 
@@ -87,9 +89,9 @@ Checks plugin selection, `asyncStartup`, `exposes` keys and paths, `shared`/`ext
 
 ## Templates
 
-- `templates/rspack.config.js` — starting Rspack config
+- `templates/rspack.config.js` — starting Rspack config: inherits the skeleton via `extends` and keeps only the app's own pieces (entry/output, swc, the CSS Module scss rule, MF plugins/devServer). The scaffold replaces the `mfeReplaceMe` placeholder with the new container name. A project generated from it builds with the CLI as-is.
 - `templates/workflow.yml` — CI template with doctor and post-publish environment verification
 
 ## Release
 
-Platform team owns releases. Copy `.env.example` to `.env` and set `NPM_AUTHTOKEN` to an npm access token. Then use `npm run changeset`, `npm run version:packages`, then `npm run release`. `npm run release` loads `.env` into the release process; a token already set in the environment takes precedence. An empty token fails the command immediately. Direct `npm publish` is not supported because it does not load `.env` — use `npm run release` instead. The package is published to npmjs.com with `public` access.
+Platform team owns releases. Copy `.env.example` to `.env` and set `NPM_AUTHTOKEN` to an npm access token. Then use `npm run changeset`, `npm run version:packages`, then `npm run release`. `npm run release` loads `.env` into the release process; a token already set in the environment takes precedence. An empty token fails the command immediately. Direct `npm publish` is not supported because it does not load `.env` — use `npm run release` instead. The package is internal: `publishConfig.access` and `.changeset/config.json` are both `restricted`, so only members of the `@d-matrix` scope can install it. Token injection and the release entry are unchanged.
