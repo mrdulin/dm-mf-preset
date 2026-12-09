@@ -807,7 +807,7 @@ try {
   templateFixture.cleanup();
 }
 
-// --- 0.4.0 发布就绪：内部私有定位与依赖/peer 声明 ---
+// --- 0.4.0 发布就绪：发布定位与依赖/peer 声明 ---
 
 const releaseManifest = require('../package.json');
 // 只锁「不低于 0.4.0」，不锁精确版本：后续 patch/minor 发布不应让 npm test 变成发布阻塞点
@@ -816,9 +816,10 @@ assert.ok(
   releaseMajor > 0 || releaseMinor >= 4,
   `preset 版本应不低于 0.4.0，实际 ${releaseManifest.version}`,
 );
-// 内部私有：scoped 包以 restricted 发布，changesets 的发布声明与之保持一致
-assert.strictEqual(releaseManifest.publishConfig.access, 'restricted', '内部私有包不应以 public access 发布');
-assert.strictEqual(require('../.changeset/config.json').access, 'restricted');
+// 发布定位：npmjs 私有包需要付费方案（实测 402），且内网镜像只拉公共包，
+// 因此以 public access 发布，「内部使用」靠约定；changesets 的发布声明与之一致
+assert.strictEqual(releaseManifest.publishConfig.access, 'public', 'preset 应以 public access 发布');
+assert.strictEqual(require('../.changeset/config.json').access, 'public');
 // 依赖归属：工厂实际 import 的 MF 插件由 preset 自持，应用只用 peer 的构建核心
 assert.ok(releaseManifest.dependencies['@module-federation/enhanced'], 'preset 应自持 MF 插件包');
 assert.ok(

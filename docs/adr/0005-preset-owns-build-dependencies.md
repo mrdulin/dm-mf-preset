@@ -4,7 +4,7 @@ status: accepted
 
 # preset 内置插件与 loader 依赖，`@rspack/core` 保持 peer
 
-preset 作为内部私有包强绑定构建工具链：它自身的 `dependencies` 提供 css-loader、postcss-loader、sass-loader、sass-embedded、`@module-federation/enhanced` 以及它实际 import 的插件；应用侧不再安装这些包。`@rspack/core` 例外，继续放在 `peerDependencies` 并提高到 `>=1.7.4`：核心若被 preset 与应用各装一份，插件对象可能来自不同核心实例。`@rspack/cli` 的 `extends` 自 v1.3.0 起可用，使用该能力的消费方必须已升级到该版本以上。
+preset 作为内部统一工具链包强绑定构建工具链：它自身的 `dependencies` 提供 css-loader、postcss-loader、sass-loader、sass-embedded、`@module-federation/enhanced` 以及它实际 import 的插件；应用侧不再安装这些包。包以 `public` access 发布（npmjs 私有包需要付费方案，内网镜像只能拉公共包），「内部」是使用约定而非 registry 权限。`@rspack/core` 例外，继续放在 `peerDependencies` 并提高到 `>=1.7.4`：核心若被 preset 与应用各装一份，插件对象可能来自不同核心实例。`@rspack/cli` 的 `extends` 自 v1.3.0 起可用，使用该能力的消费方必须已升级到该版本以上。
 
 ## Considered Options
 

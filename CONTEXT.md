@@ -11,9 +11,9 @@
 发布时把本地环境文件中的 token 加载进发布进程，由 npm 展开 registry 配置里的 token 占位符；过程中不改写被 git 跟踪的配置文件。
 _Avoid_: 替换 .npmrc、写回 token
 
-**内部私有包**：
-只供 `@d-matrix` scope 内部安装的包，`publishConfig.access` 与 changesets 的发布声明都是 `restricted`；工具链依赖（loader、MF 插件）随包下发，不要求消费方各自锁定版本。
-_Avoid_: 公开包、公开依赖
+**内部使用包**：
+由平台组维护、供 `@d-matrix` scope 内部使用的包，以 `public` access 发布（npmjs 私有包需要付费方案，且内网镜像只能拉公共包）；「内部」来自使用约定，不是 registry 权限。工具链依赖（loader、MF 插件）随包下发，不要求消费方各自锁定版本。
+_Avoid_: 内部私有包、公开依赖
 
 ## 构建配置
 
