@@ -1,5 +1,11 @@
 # @d-matrix/mf-preset
 
+## 0.6.0
+
+### Minor Changes
+
+- `createSubAppRspackConfig` 新增必需参数 `buildMode`（`BUILD_MODES.STANDALONE` / `BUILD_MODES.REMOTE`）。remote 模式以 `export-app` 为 entry、保留 expose、不生成 HTML，并忽略宿主已提供的 dmui-v4、antd v3 与 Tailwind 全局样式；standalone 模式保留 HTML 与全局样式。npm script 通过 `MF_BUILD_MODE` 传值，应用配置显式传参，preset 校验。导出 `BUILD_MODES` 与 `shouldIgnoreRemoteGlobalCss` 供消费方和测试复用。
+
 ## 0.5.3
 
 ### Patch Changes

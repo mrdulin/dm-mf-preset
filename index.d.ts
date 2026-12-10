@@ -29,10 +29,13 @@ export type MFPresetOptions = {
   devServer?: Record<string, unknown>;
 };
 
+export type SubAppBuildMode = 'standalone' | 'remote';
+
 export type SubAppIdentity = {
   devHosts: Record<string, string>;
   uniqueName: string;
   mfName: string;
+  buildMode: SubAppBuildMode;
   /** 子应用本地联调代理：按 rspack devServer.proxy 原生数组形状传入，仅 serve 生效 */
   devServerProxy?: NonNullable<Configuration['devServer']>['proxy'];
 };
@@ -50,6 +53,10 @@ export function createMFRspackConfig(options: MFPresetOptions): {
 };
 
 export function createSubAppRspackConfig(options: SubAppIdentity): Record<string, unknown>;
+
+export const BUILD_MODES: { readonly STANDALONE: 'standalone'; readonly REMOTE: 'remote' };
+
+export function shouldIgnoreRemoteGlobalCss(resource: string, context?: string): boolean;
 
 export function doctor(root?: string): DoctorFinding[];
 

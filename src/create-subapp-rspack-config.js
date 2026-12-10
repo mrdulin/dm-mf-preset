@@ -13,6 +13,21 @@ const CONFIG_ENVS = [
   'uatdelta', 'uatzeta', 'beta', 'prod',
 ];
 const HOST_REMOTE_ENTRY = 'hostRemoteEntry.js';
+const BUILD_MODES = { STANDALONE: 'standalone', REMOTE: 'remote' };
+// remote 模式下宿主已提供这些全局样式；子应用再次注入会因后加载覆盖宿主自定义规则。
+// 只匹配样式入口，不忽略 antd 组件本身的 JS 模块。
+const REMOTE_GLOBAL_CSS_PATTERNS = [
+  /@dm\/dmui-v4\/dist\/dmui-v4\.css$/,
+  /antd\/dist\/antd\.css$/,
+  /antd\/(es|lib)\/[^/]+\/style(?:\/css|\/index\.css)?$/,
+  /tailwindcss\/tailwind\.css$/,
+];
+
+function shouldIgnoreRemoteGlobalCss(resource, context) {
+  const identifier = `${context || ''}/${resource || ''}`.replace(/\\/g, '/');
+  return REMOTE_GLOBAL_CSS_PATTERNS.some((pattern) => pattern.test(identifier));
+}
+
 // 纯 hostname：禁止协议、端口、路径与空白，只允许字母数字、连字符和点分隔的标签。
 const LOCAL_DEV_HOST_PATTERN = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/i;
 
@@ -129,6 +144,10 @@ function createSubAppRspackConfig(options) {
   if (opts.devServerProxy !== undefined && !Array.isArray(opts.devServerProxy)) {
     throw new Error('[mf-preset] options.devServerProxy 必须是数组');
   }
+  if (!Object.values(BUILD_MODES).includes(opts.buildMode)) {
+    throw new Error('[mf-preset] buildMode 必须是 standalone 或 remote');
+  }
+  const isRemoteBuild = opts.buildMode === BUILD_MODES.REMOTE;
 
   const cwd = process.cwd();
   const isProduction = process.env.NODE_ENV === 'production';
@@ -188,13 +207,29 @@ function createSubAppRspackConfig(options) {
       : {}),
   };
 
+  const modeConfig = isRemoteBuild
+    ? { entry: './src/export-app.tsx', exposes: { './export-app': './src/export-app.tsx' } }
+    : { entry: './src/standalone.tsx', exposes: {} };
+
   const mfPreset = createMFRspackConfig({
     name: opts.mfName,
-    exposes: { './export-app': './src/export-app.tsx' },
+    exposes: modeConfig.exposes,
     remotes: { dmWebHost: `dmWebFederation@${hostRemote}` },
     dts: hostTypesDts,
     port: localMfePort,
   });
+
+  const modePlugins = isRemoteBuild
+    ? [
+        new CopyPostbuildScriptPlugin(appName),
+        new rspack.IgnorePlugin({ checkResource: shouldIgnoreRemoteGlobalCss }),
+      ]
+    : [
+        new rspack.HtmlRspackPlugin({
+          template: './src/index.html',
+          templateParameters: { VERSION: htmlVersion, CONFIG_ENV: htmlConfigEnv },
+        }),
+      ];
 
   // swc 的 antd 自动样式引入与 React classic runtime 与宿主保持一致；
   // scss 类名前缀取 MF name，避免共享全局 CSS 作用域时同名类互相污染。
@@ -240,7 +275,7 @@ function createSubAppRspackConfig(options) {
     ...base,
     context: cwd,
     experiments: { ...base.experiments, asyncStartup: true },
-    entry: './src/standalone.tsx',
+    entry: modeConfig.entry,
     output: {
       path: path.resolve(cwd, 'main', 'dist'),
       filename: '[name].[contenthash:8].js',
@@ -262,12 +297,8 @@ function createSubAppRspackConfig(options) {
         API_ENV: JSON.stringify(process.env.API_ENV || ''),
         CONFIG_ENV: JSON.stringify(htmlConfigEnv),
       }),
-      new CopyPostbuildScriptPlugin(appName),
+      ...modePlugins,
       ...mfPreset.plugins,
-      new rspack.HtmlRspackPlugin({
-        template: './src/index.html',
-        templateParameters: { VERSION: htmlVersion, CONFIG_ENV: htmlConfigEnv },
-      }),
     ],
     devServer: {
       ...base.devServer,
@@ -300,9 +331,11 @@ function createSubAppRspackConfig(options) {
 }
 
 module.exports = {
+  BUILD_MODES,
   CONFIG_ENVS,
   HOST_REMOTE_ENTRY,
   assertConfigEnv,
+  shouldIgnoreRemoteGlobalCss,
   parseLocalDevHosts,
   resolveLocalDevHost,
   resolveHostRemote,

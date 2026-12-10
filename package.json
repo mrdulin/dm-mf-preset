@@ -1,6 +1,6 @@
 {
   "name": "@d-matrix/mf-preset",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "description": "Shared Rspack Module Federation preset, doctor and scaffolding for d-matrix MFEs",
   "main": "src/index.js",
   "types": "index.d.ts",

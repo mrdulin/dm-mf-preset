@@ -6,12 +6,14 @@ const { spawnSync } = require('child_process');
 
 const cliSeam = require('./helpers/rspack-cli-seam');
 const {
+  BUILD_MODES,
   CONFIG_ENVS,
   assertConfigEnv,
   parseLocalDevHosts,
   resolveLocalDevHost,
   resolveHostRemote,
   resolveLocalHostTypesUrls,
+  shouldIgnoreRemoteGlobalCss,
   createSubAppRspackConfig,
 } = require('../src/create-subapp-rspack-config');
 const { doctor } = require('../src');
@@ -104,17 +106,23 @@ const envKeys = ['CONFIG_ENV', 'API_ENV', 'LOCAL_MFE_PORT', 'LOCAL_HOST_PORT', '
 const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 
 try {
+  assert.throws(
+    () => withCwd(unitRoot, () => createSubAppRspackConfig(identity)),
+    /buildMode 必须是 standalone 或 remote/,
+  );
+
   // 白名单参数只接受数组：非法形状在工厂入口即失败，不把错误延迟到 rspack 运行时
   assert.throws(
-    () => withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, devServerProxy: { '/api': 'http://127.0.0.1:8080' } })),
+    () => withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, buildMode: BUILD_MODES.STANDALONE, devServerProxy: { '/api': 'http://127.0.0.1:8080' } })),
     /devServerProxy 必须是数组/,
   );
 
   delete process.env.NODE_ENV;
-  const devConfig = withCwd(unitRoot, () => createSubAppRspackConfig(identity));
+  const devConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, buildMode: BUILD_MODES.STANDALONE }));
 
   assert.strictEqual(devConfig.context, unitRoot);
   assert.strictEqual(devConfig.entry, './src/standalone.tsx');
+  assert.ok(devConfig.plugins.some((plugin) => plugin.constructor.name === 'HtmlRspackPlugin'));
   assert.strictEqual(devConfig.output.uniqueName, 'mfeUnitUnique');
   assert.strictEqual(devConfig.output.path, path.join(unitRoot, 'main', 'dist'));
   assert.strictEqual(devConfig.output.publicPath, 'auto');
@@ -151,24 +159,28 @@ try {
     { context: ['/api'], target: 'http://127.0.0.1:8080', changeOrigin: true, secure: false },
   ];
   process.argv.push('serve');
-  const serveConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, devServerProxy }));
+  const serveConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, buildMode: BUILD_MODES.STANDALONE, devServerProxy }));
   assert.strictEqual(process.env.NODE_TLS_REJECT_UNAUTHORIZED, '0');
   assert.strictEqual(serveConfig.devServer.proxy, devServerProxy, 'proxy 数组应原样透传');
   const mfPlugin = serveConfig.plugins.find((plugin) => plugin.constructor.name.includes('ModuleFederation'));
   assert.ok(mfPlugin, '工厂应注册 ModuleFederationPlugin');
+  assert.deepStrictEqual(mfPlugin._options.exposes, {}, 'standalone 模式不应暴露自身模块');
   process.argv.splice(process.argv.indexOf('serve'), 1);
 
   // build/CI 不写 proxy：dev-server 字段只在 serve 有意义；
   // 用键存在性断言而非值断言，才能区分「未写该键」与「写了值为 undefined 的键」
-  const buildConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, devServerProxy }));
+  const buildConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, buildMode: BUILD_MODES.REMOTE, devServerProxy }));
   assert.ok(!Object.prototype.hasOwnProperty.call(buildConfig.devServer, 'proxy'));
+  assert.strictEqual(buildConfig.entry, './src/export-app.tsx');
+  assert.ok(!buildConfig.plugins.some((plugin) => plugin.constructor.name === 'HtmlRspackPlugin'));
+  assert.ok(buildConfig.plugins.some((plugin) => plugin.constructor.name === 'IgnorePlugin'));
 
   // 生产态只写占位符，绝不写真实环境值；CI 不读 .env / 证书
   // 复现线上发布：CI 不提供 CONFIG_ENV，生产构建不得因此回落到本地 dev remote
   delete process.env.CONFIG_ENV;
   process.env.NODE_ENV = 'production';
   // 生产构建即使传了 proxy 也不写：CI 产物里不应残留任何本地联调配置
-  const prodConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, devServerProxy }));
+  const prodConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, buildMode: BUILD_MODES.REMOTE, devServerProxy }));
   assert.strictEqual(prodConfig.output.publicPath, 'PUBLIC_PATH_OVERRIDE/');
   const prodMfPlugin = prodConfig.plugins.find((plugin) => plugin.constructor.name.includes('ModuleFederation'));
   assert.strictEqual(
@@ -180,12 +192,20 @@ try {
   assert.strictEqual(prodConfig.mode, 'production');
   const nodeEnvDefine = prodConfig.plugins.find((plugin) => plugin.constructor.name === 'DefinePlugin');
   assert.deepStrictEqual(nodeEnvDefine._args[0], { 'process.env.NODE_ENV': '"production"' });
-  const htmlPlugin = prodConfig.plugins.find((plugin) => plugin.constructor.name === 'HtmlRspackPlugin');
-  assert.ok(htmlPlugin, '工厂应注册 HtmlRspackPlugin');
-  assert.deepStrictEqual(htmlPlugin._args[0].templateParameters, {
-    VERSION: 'VERSION_OVERRIDE',
-    CONFIG_ENV: 'CONFIG_ENV_OVERRIDE',
-  });
+  assert.ok(!prodConfig.plugins.some((plugin) => plugin.constructor.name === 'HtmlRspackPlugin'));
+  assert.deepStrictEqual(prodMfPlugin._options.exposes, { './export-app': './src/export-app.tsx' });
+  for (const resource of [
+    '@dm/dmui-v4/dist/dmui-v4.css',
+    'antd/dist/antd.css',
+    'antd/es/table/style/css',
+    'antd/lib/empty/style/css',
+    'tailwindcss/tailwind.css',
+  ]) {
+    assert.strictEqual(shouldIgnoreRemoteGlobalCss(resource, '/src'), true, `应忽略 ${resource}`);
+  }
+  for (const resource of ['antd/es/table/index', './src/app.scss', 'antdV4/lib/locale-provider/zh_CN']) {
+    assert.strictEqual(shouldIgnoreRemoteGlobalCss(resource, '/src'), false, `不应忽略 ${resource}`);
+  }
   assert.strictEqual(prodConfig.devServer.server, undefined);
   assert.ok(!Object.prototype.hasOwnProperty.call(prodConfig.devServer, 'proxy'), '生产构建不应写入本地联调代理');
 } finally {
@@ -212,35 +232,62 @@ const fixture = cliSeam.createFixtureApp(
       '  devHosts: { dev: "local.dev.test", qa: "local.qa.test" },',
       '  uniqueName: "fixtureSubAppUnique",',
       '  mfName: "fixtureSubApp",',
+      '  buildMode: process.env.MF_BUILD_MODE,',
       '});',
     ].join('\n'),
     'src/standalone.tsx': "import './app.scss';\nconsole.log('standalone');\n",
-    'src/export-app.tsx': 'export default () => null;\n',
+    'src/export-app.tsx': [
+      "import './app.scss';",
+      "import './local.css';",
+      "import '@dm/dmui-v4/dist/dmui-v4.css';",
+      "import 'antd/dist/antd.css';",
+      "import 'antd/lib/empty/style/css';",
+      "import 'tailwindcss/tailwind.css';",
+      'export default () => null;',
+    ].join('\n'),
     'src/app.scss': '.fixture-app { color: #ff0000; }\n',
+    'src/local.css': '.fixture-local { color: #123456; }\n',
     'src/index.html': '<!doctype html><html><head><meta name="version" content="<%= VERSION %>"><meta name="env" content="<%= CONFIG_ENV %>"></head><body><div id="root"></div></body></html>',
+    'node_modules/@dm/dmui-v4/dist/dmui-v4.css': '.fixture-dmui { color: #111111; }\n',
+    'node_modules/antd/dist/antd.css': '.fixture-antd { color: #222222; }\n',
+    'node_modules/antd/lib/empty/style/css.js': "import './index.css';\n",
+    'node_modules/antd/lib/empty/style/index.css': '.fixture-antd-empty { color: #333333; }\n',
+    'node_modules/tailwindcss/tailwind.css': '.fixture-tailwind { color: #444444; }\n',
   },
   { linkPackages: ['@rspack/core'] },
 );
 
 try {
-  const env = { NODE_ENV: 'production' };
+  const env = { NODE_ENV: 'production', MF_BUILD_MODE: BUILD_MODES.REMOTE };
   const build = cliSeam.runBuild(fixture.dir, { env });
   assert.strictEqual(build.status, 0, `sub-app build failed:\n${build.stdout}\n${build.stderr}`);
 
   const dist = path.join(fixture.dir, 'main', 'dist');
   const distFiles = fs.readdirSync(dist);
   assert.ok(distFiles.some((file) => /^main\.[a-f0-9]{8}\.js$/.test(file)), '入口文件应带 contenthash');
-  for (const asset of ['remoteEntry.js', 'mf-manifest.json', 'index.html', 'postbuild.js']) {
+  for (const asset of ['remoteEntry.js', 'mf-manifest.json', 'postbuild.js']) {
     assert.ok(fs.existsSync(path.join(dist, asset)), `产物缺失：${asset}`);
   }
+  assert.ok(!fs.existsSync(path.join(dist, 'index.html')), 'remote 模式不应产出独立页面 HTML');
+
+  const css = distFiles
+    .filter((file) => file.endsWith('.css'))
+    .map((file) => fs.readFileSync(path.join(dist, file), 'utf8'))
+    .join('\n');
+  for (const token of ['fixture-dmui', 'fixture-antd', 'fixture-antd-empty', 'fixture-tailwind']) {
+    assert.ok(!css.includes(token), `remote 产物不应包含全局样式：${token}`);
+  }
+  assert.ok(css.includes('fixture-local'), 'remote 产物仍应包含应用自身样式');
 
   const cliConfig = cliSeam.loadCliConfig(fixture.dir, { env });
   assert.strictEqual(cliConfig.output.uniqueName, 'fixtureSubAppUnique');
   assert.strictEqual(cliConfig.mode, 'production');
   assert.deepStrictEqual(cliConfig.target, ['web', 'es5']);
   assert.strictEqual(countMatchingRules(cliConfig.module.rules, 'app.scss'), 1);
-  assert.strictEqual(countMatchingRules(cliConfig.module.rules, 'standalone.tsx'), 1);
-  assert.strictEqual(cliSeam.findPlugins(cliConfig, 'ModuleFederationPlugin').length, 1);
+  assert.strictEqual(countMatchingRules(cliConfig.module.rules, 'export-app.tsx'), 1);
+  const cliMfPlugin = cliSeam.findPlugins(cliConfig, 'ModuleFederationPlugin');
+  assert.strictEqual(cliMfPlugin.length, 1);
+  assert.deepStrictEqual(cliMfPlugin[0].options.exposes, { './export-app': './src/export-app.tsx' });
   const defineEntries = cliSeam.findPlugins(cliConfig, 'DefinePlugin');
   assert.ok(defineEntries.length >= 2, 'NODE_ENV 与 CONFIG_ENV 应分别定义');
   assert.ok(
