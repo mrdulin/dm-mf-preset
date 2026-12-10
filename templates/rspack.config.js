@@ -1,9 +1,9 @@
 // 新项目模板：通用构建骨架通过 `@rspack/cli` 的 `extends` 按包名继承，应用侧只声明自己独有的部分。
 // 脚手架生成时会把 mfeReplaceMe 替换成新项目的 MF 容器名（同时用于 output.uniqueName）。
 //
-// 参数化差异必须留在应用侧：`extends` 的数组只按序拼接、不去重，基础配置里再有一份同类规则
-// 会让同一个文件被两条规则处理。因此 swc 规则（chrome target / React runtime / include）、
-// 带 CSS Module 前缀的 scss 规则、入口与输出、本地域名与证书都在这里维护。
+// 参数化差异必须留在应用侧：基础配置里再有一份同类规则会让同一个文件被两条规则处理。因此 swc
+// 规则（chrome target / React runtime / include）、带 CSS Module 前缀的 scss 规则、入口与输出、
+// 本地域名与证书都在这里维护。数组的哨兵写法见 README 的合并语义说明。
 const path = require('node:path');
 const rspack = require('@rspack/core');
 const { createMFRspackConfig } = require('@d-matrix/mf-preset');
@@ -39,6 +39,8 @@ module.exports = {
   },
   module: {
     rules: [
+      // 保留基础 .css 链与 asset 规则
+      '...',
       {
         test: /\.(j|t)sx?$/,
         loader: 'builtin:swc-loader',
@@ -70,8 +72,8 @@ module.exports = {
       },
     ],
   },
-  // 数组按序拼接：基础插件在前，MF 插件由现有工厂给出且只注册一次
-  plugins: [...mf.plugins],
+  // 基础插件在前，MF 插件由现有工厂给出且只注册一次
+  plugins: ['...', ...mf.plugins],
   // 端口、allowedHosts 与 CORS 头由工厂给出；本地域名、证书读取与本地 proxy 属于应用身份，
   // 需要时在展开结果上追加：devServer: { ...mf.devServer, host: 'local.example.com' }
   devServer: { ...mf.devServer },

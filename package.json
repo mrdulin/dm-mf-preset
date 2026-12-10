@@ -1,6 +1,6 @@
 {
   "name": "@d-matrix/mf-preset",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Shared Rspack Module Federation preset, doctor and scaffolding for d-matrix MFEs",
   "main": "src/index.js",
   "types": "index.d.ts",
@@ -36,20 +36,12 @@
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.0",
-    "@rspack/cli": "2.3.4",
-    "@rspack/core": "2.3.4",
+    "@rspack/cli": "1.7.12",
+    "@rspack/core": "1.7.12",
     "dotenv-cli": "^11.1.0"
   },
   "engines": {
     "node": ">=18"
   },
-  "license": "UNLICENSED",
-  "overrides": {
-    "postcss-loader": {
-      "@rspack/core": "$@rspack/core"
-    },
-    "sass-loader": {
-      "@rspack/core": "$@rspack/core"
-    }
-  }
+  "license": "UNLICENSED"
 }

@@ -177,7 +177,7 @@ const cliFixture = cliSeam.createFixtureApp({
     '});',
     '',
     '// dump 用构造名标识插件，而 fixture 刻意不安装任何构建依赖，无法构造 rspack 自带的 DefinePlugin；',
-    '// 用同名桩类代表「应用自己也定义常量」这种常见写法，才能验证插件数组只拼接、不去重。',
+    '// 用同名桩类代表「应用自己也定义常量」这种常见写法，验证基础项被保留、不去重。',
     'class DefinePlugin {',
     '  constructor(options) {',
     '    this.options = options;',
@@ -195,13 +195,13 @@ const cliFixture = cliSeam.createFixtureApp({
     "    publicPath: '/',",
     "    uniqueName: 'fixtureApp',",
     '  },',
-    '  // 应用自有覆盖：简单值（cache/devtool）、对象局部字段（stats/experiments）、数组追加（plugins/ignoreWarnings）',
+    '  // 应用自有覆盖：简单值（cache/devtool）、对象局部字段（stats/experiments）、数组用 "..." 保留基础项',
     '  cache: false,',
     '  devtool: false,',
     '  experiments: { asyncStartup: true },',
     '  stats: { modules: true },',
-    '  ignoreWarnings: [() => false],',
-    "  plugins: [new DefinePlugin({ FIXTURE_ENV: JSON.stringify('fixture') }), ...mf.plugins],",
+    "  ignoreWarnings: ['...', () => false],",
+    "  plugins: ['...', new DefinePlugin({ FIXTURE_ENV: JSON.stringify('fixture') }), ...mf.plugins],",
     '  // 应用侧补自己的 devServer 内容：主机、证书读取与本地 proxy 都归应用，',
     '  // overlay 只做局部覆盖；基础配置的 CORS 头、historyApiFallback 在 CLI 深合并后仍然生效',
     '  devServer: {',
@@ -244,7 +244,7 @@ try {
   assert.strictEqual(cliConfig.experiments.asyncStartup, true);
   assert.strictEqual(cliConfig.experiments.cache, true);
 
-  // 数组按序拼接：基础项在前、应用项在后，且同构造名的插件不被去重
+  // 应用写了 '...' 后数组按序拼接：基础项在前、应用项在后，且同构造名的插件不被去重
   assert.deepStrictEqual(
     cliConfig.plugins.map((plugin) => plugin.__class),
     ['DefinePlugin', 'CssExtractRspackPlugin', 'ProgressPlugin', 'DefinePlugin', 'ModuleFederationPlugin'],
@@ -254,7 +254,7 @@ try {
   assert.deepStrictEqual(definePluginEntries[0].options, { 'process.env.NODE_ENV': '"development"' });
   assert.deepStrictEqual(definePluginEntries[1].options, { FIXTURE_ENV: '"fixture"' });
 
-  // 普通数组同样拼接：基础配置的 1 条 + 应用自己的 1 条
+  // 普通数组同样用 '...' 保留基础项：基础配置的 1 条 + 应用自己的 1 条
   assert.strictEqual(cliConfig.ignoreWarnings.length, 2);
 
   // MF 工厂生成的插件只注册一次；shared 取值由上面的 DEFAULT_SHARED_VERSIONS 断言负责，
@@ -438,8 +438,8 @@ const optimizationFixtureConfig = (comment, optimizationLines = []) =>
     "    publicPath: '/',",
     "    uniqueName: 'optimizationFixture',",
     '  },',
-    // .css 的静态链由基础配置提供，fixture 不再自带 .css 规则：extends 的规则数组只拼接不去重，
-    // 两处都声明会让同一个文件被两条规则命中（这里的断言对象只是 optimization）。
+    // .css 的静态链由基础配置提供，fixture 不再自带 rules；两处都声明 .css 会让同一文件被两条
+    // 规则命中（这里的断言对象只是 optimization）。
     ...optimizationLines,
     '};',
   ].join('\n');
@@ -467,7 +467,7 @@ const optimizationFixture = cliSeam.createFixtureApp({
   'node_modules/fake-pkg/styles.css': `${vendorCss}\n`,
   'rspack.config.js': optimizationFixtureConfig('// 继承 optimization 基线：不写任何 optimization'),
   'rspack.no-optimization.config.js': optimizationFixtureConfig(
-    '// 关闭基线只允许简单值；同时故意写空的 minimizer 数组，锁住「数组只拼接、删不掉基础项」的契约',
+    '// 关闭基线用简单值；空 minimizer 数组在 1.7.x 下会整段替换掉基础项，锁住替换语义',
     ['  optimization: { minimize: false, splitChunks: false, minimizer: [] },'],
   ),
 });
@@ -479,14 +479,14 @@ try {
   const build = cliSeam.runBuild(optimizationFixture.dir, { env: prodEnv });
   assert.strictEqual(build.status, 0, `optimization fixture build failed:\n${build.stdout}\n${build.stderr}`);
 
-  // chunk 划分：CSS 走基础配置的静态链（css-loader + CssExtract）后是 css/mini-extract 模块，
-  // rspack 不为这类模块计体积，没有 enforce 的 vendors 分组被 minSize 挡掉，styles 的 enforce
-  // 把应用样式与 node_modules 样式一起拆进 styles chunk（宿主配置的同一分组行为一致）。
+  // chunk 划分：CLI 1.7.x 会为 css/mini-extract 模块计体积，node_modules 的 CSS 超过默认 minSize
+  // 后由没有 enforce 的 vendors 分组单独拆出 vendors.css；应用样式仍由 styles 的 enforce 拆走。
   assert.ok(!fs.existsSync(path.join(optimizationDist, 'main.css')), '拆分生效时入口不应再产出 main.css');
-  assert.ok(!fs.existsSync(path.join(optimizationDist, 'vendors.css')), 'minSize 会挡住没有 enforce 的 vendors 分组');
+  const vendorsCss = fs.readFileSync(path.join(optimizationDist, 'vendors.css'), 'utf8');
+  assert.ok(vendorsCss.includes('.vendor-0'), 'vendors.css 应包含 node_modules 的样式');
   const stylesCss = fs.readFileSync(path.join(optimizationDist, 'styles.css'), 'utf8');
   assert.ok(stylesCss.includes('.app'), 'styles.css 应包含应用样式');
-  assert.ok(stylesCss.includes('.vendor-0'), 'styles.css 应包含 node_modules 的样式');
+  assert.ok(!stylesCss.includes('.vendor-0'), '1.7.x 下 node_modules 样式不再并进 styles.css');
   // 压缩标记用格式化空白而不是颜色字面量：static 链上的 lightningcss-loader 会把 #ff0000
   // 规范成 red（与 minimize 无关），只有 minimizer 才会去掉选择器与声明之间的空白。
   assert.ok(stylesCss.includes('.app{'), 'CSS 应被压缩：选择器与声明之间不留空白');
@@ -504,11 +504,8 @@ try {
   // 简单值覆盖在 CLI 合并结果里生效
   assert.strictEqual(noOptimizationConfig.optimization.minimize, false);
   assert.strictEqual(noOptimizationConfig.optimization.splitChunks, false);
-  // 数组只拼接不去重：应用写空的 minimizer 数组也删不掉基础项，只能靠 minimize:false 停用
-  assert.deepStrictEqual(
-    noOptimizationConfig.optimization.minimizer.map((plugin) => plugin.__class),
-    ['SwcJsMinimizerRspackPlugin', 'LightningCssMinimizerRspackPlugin'],
-  );
+  // 1.7.x 的数组语义是替换：空数组会删掉基础 minimizer；要保留基础项必须自己写 '...'
+  assert.deepStrictEqual(noOptimizationConfig.optimization.minimizer, []);
 
   // 关掉基线后重建：产物不再有分组 chunk，也不再被压缩
   fs.rmSync(optimizationDist, { recursive: true, force: true });
@@ -587,8 +584,9 @@ const cssFixtureConfig = (header, extraLines = []) =>
     "    filename: '[name].js',",
     "    uniqueName: 'cssFixture',",
     '  },',
-    '  // 参数化规则留在应用：swc 与 scss 各一条；loader 名从 preset 的依赖解析，应用不安装它们',
-    '  module: { rules: [',
+    '  // 参数化规则留在应用：先写 "..." 带入基础 .css/asset 规则，再加 swc 与 scss 各一条；',
+    '  // loader 名从 preset 的依赖解析，应用不安装它们',
+    "  module: { rules: ['...',",
     '    { test: /\\.(j|t)sx?$/, loader: "builtin:swc-loader", options: { env: { targets: "chrome >= 48" } } },',
     '    { test: /\\.scss$/, use: ["css-loader", { loader: "sass-loader", options: { api: "modern-compiler" } }] },',
     '  ] },',

@@ -1,5 +1,11 @@
 # @d-matrix/mf-preset
 
+## 0.4.1
+
+### Patch Changes
+
+- 将构建工具链降到 rspack 1.7.12，移除不再需要的 core overrides；模板与 fixture 显式写入 `'...'` 保留基础骨架，并同步 1.7.x 的 `extends` 数组替换语义与 CSS 分组产物说明。
+
 ## 0.4.0
 
 ### Minor Changes

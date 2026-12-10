@@ -11,6 +11,6 @@
 
 基础配置还纳入 `devtool`（dev 为 `eval-source-map`）、`cache`、`experiments.cache`、`stats`、`ignoreWarnings`。这会改变子应用 dev 环境默认的 sourcemap 行为，此变更已被接受。
 
-静态 CSS 链与 CSS 压缩的兼容目标都由基础配置给出默认值 `chrome >= 48`（子应用基线，宿主的 49 会改变现网产出）。目标值写在 `rules` / `minimizer` 数组里，`extends` 只拼接数组、无法用配置覆盖，因此覆盖入口是一个环境变量：应用在自己的 `rspack.config.js` 顶部改写 `process.env.MF_CSS_TARGETS`（CLI 先执行应用配置、再加载被继承的基础配置）。此前的「minimizer 目标固定、不提供覆盖入口」已被这个统一开关取代。
+静态 CSS 链与 CSS 压缩的兼容目标都由基础配置给出默认值 `chrome >= 48`（子应用基线，宿主的 49 会改变现网产出）。目标值写在 `rules` / `minimizer` 数组里，`extends` 无法只改数组中的某个值，因此覆盖入口是一个环境变量：应用在自己的 `rspack.config.js` 顶部改写 `process.env.MF_CSS_TARGETS`（CLI 先执行应用配置、再加载被继承的基础配置）。此前的「minimizer 目标固定、不提供覆盖入口」已被这个统一开关取代。
 
 宿主独有的增强/诊断插件（`ReactRefreshPlugin`、`RetryChunkLoadPlugin`、`RsdoctorRspackPlugin`、`TsCheckerRspackPlugin`、`codeInspectorPlugin`）一律不进基础配置。尤其 `ReactRefreshPlugin` 与 swc 的 `react.refresh`/`runtime` 成对生效，单独下沉只会得到无效配置。

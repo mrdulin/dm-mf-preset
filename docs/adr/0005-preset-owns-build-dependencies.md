@@ -14,5 +14,5 @@ preset 作为内部统一工具链包强绑定构建工具链：它自身的 `de
 ## Consequences
 
 - CSS 与 sass 相关的 loader 在 0.3.x 之后的 slice 04 就已落进 `dependencies`，版本与宿主/子应用当前使用的保持一致（`css-loader` 5.2.6、`postcss-loader` 8.1.1、`sass-loader` 16.0.4、`sass-embedded` 1.83.4）。`postcss` 是 `postcss-loader` 的 peer，一并自持。
-- 本仓库的 dev 树跑在 `@rspack/core` 2.x 上（由 `@rspack/cli` 决定），而上面几个 loader 的 `@rspack/core` 可选 peer 范围只到 1.x。仓库根因此显式 `devDependencies` 钉住 `@rspack/core@2.3.4`，并用 `overrides` 把这两个可选 peer 指向同一个版本；`overrides` 只在仓库根生效，不会下发给消费方。
+- 本仓库的 dev 树曾跑在 `@rspack/core` 2.x 上（由 `@rspack/cli` 决定），而上面几个 loader 的 `@rspack/core` 可选 peer 范围只到 1.x，当时靠仓库根 `devDependencies` 钉住 `@rspack/core@2.3.4` 并用 `overrides` 把这两个可选 peer 指向同一版本来消除 ERESOLVE。dev 树降级到 `@rspack/core@1.7.12` 后，1.x 原生落在 loader 的可选 peer 范围内，`overrides` 已删除。peer 声明仍为 `>=1.7.4`，不随 dev 树降级而收窄，消费方升到 2.x 不受限制。
 - `@module-federation/enhanced` 在 0.4.0 从 `peerDependencies` 移入 `dependencies`（钉 `2.9.4`）：工厂从 preset 自身解析插件包，应用侧不再安装它。doctor 的 `CONFIG-PLUGIN` 随之不再要求走工厂的项目安装插件包；只有绕过工厂、直接 import 或构造 `ModuleFederationPlugin` 且应用未安装时才报错——那份 import 由应用的构建解析，preset 的依赖无法替代。（配置里找不到任何 MF 插件标记时的报错沿用原行为。）

@@ -2,8 +2,8 @@
 //
 // 边界（见 docs/adr/0002-common-rspack-config-boundary.md、0004-extends-based-common-config.md）：
 // - 参数化规则不进来：swc/scss 规则、postcss 配置路径、entry、output 路径与唯一名、publicPath、
-//   Html 插件参数、devServer 主机/端口/证书。`extends` 的数组只拼接不去重，同一条规则出现两次
-//   会让同一个文件被两条同类规则命中。
+//   Html 插件参数、devServer 主机/端口/证书。基础配置再写一条同类规则会让同一个文件被两条规则命中
+//   （extends 的数组合并语义见 docs/adr/0004-extends-based-common-config.md）。
 // - 宿主定制不进来：多入口、SharedWorker、产物拷贝、本地 proxy，以及依赖宿主入口名/容器名的
 //   chunk 过滤判据。
 // - 诊断/增强插件不进来：ReactRefresh、RetryChunkLoad、Rsdoctor、TsChecker、code-inspector。
@@ -27,8 +27,8 @@ const isProduction = process.env.NODE_ENV === 'production';
 // CSS 兼容目标取子应用基线 chrome 48，而不是宿主的 chrome 49：宿主的写法会改变现有子应用的
 // CSS 产出（见 ADR 0002），骨架只保留两边都验证过的下限。
 // 静态链与 minimizer 共用一个值，避免链上放行、压缩时又降级回更旧目标。
-// 该值写在 rules / minimizer 数组里，extends 只拼接数组、改不动它，应用只能在加载基础配置前
-// 改写 process.env.MF_CSS_TARGETS 覆盖：CLI 先执行应用自己的配置、再加载被继承的基础配置。
+// 该值写在 rules / minimizer 数组里，合并改不动其中的 targets，所以只能在加载基础配置前改写
+// process.env.MF_CSS_TARGETS 覆盖：CLI 先执行应用自己的配置、再加载被继承的基础配置。
 const CSS_TARGETS = process.env.MF_CSS_TARGETS || 'chrome >= 48';
 
 // 构建 loader 由 preset 自身依赖提供（见 ADR 0005）：这里直接用 require.resolve 的结果，
@@ -54,8 +54,8 @@ module.exports = {
   },
   ignoreWarnings: [() => true],
   // optimization 基线沿用宿主生产构建的取值，但去掉只有在宿主才成立的部分：
-  // - 关闭方式只有简单值（`minimize: false` / `splitChunks: false`）。extends 的数组只拼接不去重，
-  //   传空数组既删不掉基础 minimizer，也删不掉 cacheGroups。
+  // - 关闭方式用简单值（`minimize: false` / `splitChunks: false`）：cacheGroups 是对象，深合并删不掉，
+  //   只能靠 splitChunks 关闭；数组项能否删掉随 CLI 版本变化，不作为关闭手段（见 ADR 0004）。
   // - minimizer 显式写全，避免 rspack 的内置默认组合随版本变化；宿主对 pdf-dist 的 exclude
   //   是宿主遗留依赖的 workaround，不属于通用骨架。
   optimization: {
@@ -75,9 +75,9 @@ module.exports = {
       // cacheGroups 不再各自写 chunks，复用上面的 'all'，避免把宿主容器名写进判据。
       cacheGroups: {
         // 两个分组的 test 都命中 node_modules 的 CSS，靠 priority 分胜负：vendors 用默认 0，
-        // styles 显式 -10。vendors 没开 enforce，仍受默认 minSize 约束；经过 css-loader 的 CSS 是
-        // css/mini-extract 伪模块、rspack 不给它计体积，所以实际产出里 node_modules 的样式由
-        // styles 的 enforce 一起拆走（宿主同一分组配置的有效行为一致，分组本身仍按宿主保留）。
+        // styles 显式 -10。vendors 没开 enforce，仍受默认 minSize 约束；CLI 1.7.x 会为
+        // css/mini-extract 伪模块计体积，超阈值的 node_modules CSS 单独产出 vendors.css，
+        // 其余 css/scss 由 styles 的 enforce 拆走（分组本身仍按宿主保留）。
         vendors: {
           name: 'vendors',
           test: /[\\/]node_modules[\\/].*\.css$/,
@@ -105,7 +105,7 @@ module.exports = {
   module: {
     rules: [
       // 静态 CSS 链：只负责 .css。scss 规则带 CSS Module 前缀，属于参数化差异，由应用自己提供；
-      // 这里再写一条 .scss 规则会让同一个文件被两条同类规则命中（extends 的规则数组只拼接不去重）。
+      // 这里再写一条 .scss 规则会让同一个文件被两条同类规则命中。
       // loader 顺序与宿主一致：postcss → lightningcss → css-loader → CssExtract。
       {
         test: /\.css$/,
@@ -176,7 +176,7 @@ module.exports = {
   },
   plugins: [
     // 只定义 NODE_ENV；API_ENV/CONFIG_ENV 等应用身份相关的常量由应用自己的 DefinePlugin 补充。
-    // 数组按序拼接，但 rspack 对同一个键以先注册的定义为准：应用不要再重复定义 NODE_ENV，
+    // rspack 对同一个键以先注册的定义为准，应用不要再重复定义 NODE_ENV，
     // 否则自己的值会被这里静默忽略。
     new DefinePlugin({
       'process.env.NODE_ENV': JSON.stringify(isProduction ? 'production' : 'development'),
