@@ -87,6 +87,7 @@ function mfConfigBlocks(text) {
     'new ModuleFederationPlugin',
     'new rspack.container.ModuleFederationPluginV1',
     'createMFRspackConfig',
+    'createSubAppRspackConfig',
   ];
   const blocks = [];
   for (const marker of markers) {
@@ -152,7 +153,7 @@ function doctor(root) {
     return findings;
   }
 
-  const usesPreset = text.includes('createMFRspackConfig');
+  const usesPreset = /create(?:MF|SubApp)RspackConfig/.test(text);
   // 插件包由 preset 自持：走工厂的项目不需要自己安装，只有绕过工厂、直接 import 或构造
   // ModuleFederationPlugin 的配置才必须由应用侧安装——那份 import 由应用的构建解析。
   const needsOwnPluginPackage =

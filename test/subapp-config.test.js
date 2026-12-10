@@ -1,0 +1,266 @@
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const cliSeam = require('./helpers/rspack-cli-seam');
+const {
+  CONFIG_ENVS,
+  assertConfigEnv,
+  parseLocalDevHosts,
+  resolveLocalDevHost,
+  resolveHostRemote,
+  resolveLocalHostTypesUrls,
+  createSubAppRspackConfig,
+} = require('../src/create-subapp-rspack-config');
+const { doctor } = require('../src');
+
+function withCwd(dir, fn) {
+  const previous = process.cwd();
+  process.chdir(dir);
+  try {
+    return fn();
+  } finally {
+    process.chdir(previous);
+  }
+}
+
+function ruleMatches(rule, filename) {
+  const test = rule && rule.test;
+  // 进程内直接调用工厂拿到 RegExp；CLI 配置经过 JSON dump 后是 { __regexp: '/.../' }
+  if (test instanceof RegExp) return test.test(filename);
+  if (!test || typeof test.__regexp !== 'string') return false;
+  const text = test.__regexp;
+  const end = text.lastIndexOf('/');
+  return new RegExp(text.slice(1, end), text.slice(end + 1)).test(filename);
+}
+
+function countMatchingRules(rules, filename) {
+  return rules.filter((rule) => ruleMatches(rule, filename)).length;
+}
+
+function findPlugin(config, className) {
+  return (config.plugins || []).find((plugin) => plugin && plugin.__class === className);
+}
+
+// --- 身份参数解析：通用逻辑随 preset 一起发布，应用不再自持这些函数 ---
+
+assert.ok(CONFIG_ENVS.includes('dev') && CONFIG_ENVS.includes('prod'));
+assert.doesNotThrow(() => assertConfigEnv('CONFIG_ENV', 'qa2beta'));
+assert.throws(() => assertConfigEnv('CONFIG_ENV', 'unknown-env'), /不是合法环境/);
+
+assert.deepStrictEqual(parseLocalDevHosts(undefined), {});
+assert.deepStrictEqual(parseLocalDevHosts('{"qa":"zhangsan.qa.test"}'), { qa: 'zhangsan.qa.test' });
+assert.throws(() => parseLocalDevHosts('{bad json'), /不是合法 JSON/);
+assert.throws(() => parseLocalDevHosts('{"qa":"https://zhangsan.qa.test"}'), /纯 hostname/);
+
+const devHosts = { dev: 'local.dev.test', qa: 'local.qa.test' };
+assert.strictEqual(resolveLocalDevHost('qa', devHosts, {}), 'local.qa.test');
+assert.strictEqual(resolveLocalDevHost('qa', devHosts, { qa: 'mine.qa.test' }), 'mine.qa.test');
+assert.throws(() => resolveLocalDevHost('uat', devHosts, {}), /没有对应的本地开发域名/);
+
+assert.strictEqual(
+  resolveHostRemote('dev', { host: 'local.dev.test', hasPersonalHost: false, hostPort: 8000 }),
+  'https://local.dev.test:8000/hostRemoteEntry.js',
+);
+assert.strictEqual(
+  resolveHostRemote('qa', { host: 'mine.qa.test', hasPersonalHost: true, hostPort: 8000 }),
+  'https://mine.qa.test:8000/hostRemoteEntry.js',
+);
+assert.strictEqual(
+  resolveHostRemote('qa', { host: 'local.qa.test', hasPersonalHost: false, hostPort: 8000 }),
+  '/quote-web/hostRemoteEntry.js',
+);
+assert.deepStrictEqual(resolveLocalHostTypesUrls('local.dev.test', 8000), {
+  zip: 'https://local.dev.test:8000/@mf-types.zip',
+  api: 'https://local.dev.test:8000/@mf-types.d.ts',
+});
+
+// --- 工厂契约：只用 cwd 与三个身份参数推导完整配置 ---
+
+const unitRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-preset-subapp-'));
+fs.writeFileSync(
+  path.join(unitRoot, 'package.json'),
+  JSON.stringify({ name: 'unit-subapp', version: '1.0.0' }),
+);
+fs.writeFileSync(path.join(unitRoot, '.env'), 'CONFIG_ENV=qa\nLOCAL_MFE_PORT=3111\n');
+// serve 分支会读取应用根目录下的自签证书，夹具里放占位文件即可
+fs.mkdirSync(path.join(unitRoot, 'certs'));
+fs.writeFileSync(path.join(unitRoot, 'certs', 'local.qa.test.key'), 'fake-key');
+fs.writeFileSync(path.join(unitRoot, 'certs', 'local.qa.test.crt'), 'fake-cert');
+
+const identity = {
+  devHosts,
+  uniqueName: 'mfeUnitUnique',
+  mfName: 'mfeUnit',
+};
+
+const previousArgv = process.argv.slice();
+const previousTls = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+const previousNodeEnv = process.env.NODE_ENV;
+// dotenv.config 会写进程环境；夹具之间必须隔离，否则单元测试的 .env 会污染 CLI fixture
+const envKeys = ['CONFIG_ENV', 'API_ENV', 'LOCAL_MFE_PORT', 'LOCAL_HOST_PORT', 'LOCAL_DEV_HOSTS'];
+const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+
+try {
+  delete process.env.NODE_ENV;
+  const devConfig = withCwd(unitRoot, () => createSubAppRspackConfig(identity));
+
+  assert.strictEqual(devConfig.context, unitRoot);
+  assert.strictEqual(devConfig.entry, './src/standalone.tsx');
+  assert.strictEqual(devConfig.output.uniqueName, 'mfeUnitUnique');
+  assert.strictEqual(devConfig.output.path, path.join(unitRoot, 'main', 'dist'));
+  assert.strictEqual(devConfig.output.publicPath, 'auto');
+  assert.strictEqual(devConfig.experiments.asyncStartup, true);
+  assert.strictEqual(devConfig.experiments.cache, true);
+  assert.strictEqual(devConfig.resolve.alias['@'], path.join(unitRoot, 'src'));
+  assert.strictEqual(devConfig.resolve.alias['react/jsx-runtime'], 'react/jsx-runtime.js');
+  assert.strictEqual(devConfig.devServer.port, 3111);
+  assert.strictEqual(devConfig.devServer.host, 'local.qa.test');
+  assert.strictEqual(devConfig.devServer.historyApiFallback, true);
+  assert.strictEqual(devConfig.devServer.client.overlay.runtimeErrors() instanceof Boolean, false);
+  assert.strictEqual(devConfig.devServer.client.overlay.runtimeErrors(), false);
+  assert.strictEqual(devConfig.devServer.client.overlay.errors, false);
+  assert.strictEqual(devConfig.devServer.client.overlay.warnings, false);
+
+  // 每类文件只命中一条规则：工厂不重复注入同类规则
+  assert.strictEqual(countMatchingRules(devConfig.module.rules, 'app.css'), 1);
+  assert.strictEqual(countMatchingRules(devConfig.module.rules, 'app.scss'), 1);
+  assert.strictEqual(countMatchingRules(devConfig.module.rules, 'typed.tsx'), 1);
+  assert.deepStrictEqual(
+    devConfig.module.rules.filter((rule) => rule.type === 'asset' || rule.type === 'asset/resource').length,
+    3,
+  );
+
+  const nodeEnvPlugin = findPlugin(
+    { plugins: devConfig.plugins.map((plugin) => ({ __class: plugin.constructor.name, options: plugin._args && plugin._args[0] })) },
+    'DefinePlugin',
+  );
+  assert.ok(nodeEnvPlugin, '工厂应注册 DefinePlugin');
+
+  // serve 才拉宿主类型与放行自签证书；两份配置共享同一份 hostRemote 推导
+  process.argv.push('serve');
+  const serveConfig = withCwd(unitRoot, () => createSubAppRspackConfig(identity));
+  assert.strictEqual(process.env.NODE_TLS_REJECT_UNAUTHORIZED, '0');
+  const mfPlugin = serveConfig.plugins.find((plugin) => plugin.constructor.name.includes('ModuleFederation'));
+  assert.ok(mfPlugin, '工厂应注册 ModuleFederationPlugin');
+  process.argv.splice(process.argv.indexOf('serve'), 1);
+
+  // 生产态只写占位符，绝不写真实环境值；CI 不读 .env / 证书
+  process.env.NODE_ENV = 'production';
+  const prodConfig = withCwd(unitRoot, () => createSubAppRspackConfig(identity));
+  assert.strictEqual(prodConfig.output.publicPath, 'PUBLIC_PATH_OVERRIDE/');
+  // NODE_ENV 在工厂被调用时才生效：加载模块后切到 production，mode 与 NODE_ENV 定义都必须是生产值
+  assert.strictEqual(prodConfig.mode, 'production');
+  const nodeEnvDefine = prodConfig.plugins.find((plugin) => plugin.constructor.name === 'DefinePlugin');
+  assert.deepStrictEqual(nodeEnvDefine._args[0], { 'process.env.NODE_ENV': '"production"' });
+  const htmlPlugin = prodConfig.plugins.find((plugin) => plugin.constructor.name === 'HtmlRspackPlugin');
+  assert.ok(htmlPlugin, '工厂应注册 HtmlRspackPlugin');
+  assert.deepStrictEqual(htmlPlugin._args[0].templateParameters, {
+    VERSION: 'VERSION_OVERRIDE',
+    CONFIG_ENV: 'CONFIG_ENV_OVERRIDE',
+  });
+  assert.strictEqual(prodConfig.devServer.server, undefined);
+} finally {
+  process.argv.splice(0, process.argv.length, ...previousArgv);
+  if (previousTls === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+  else process.env.NODE_TLS_REJECT_UNAUTHORIZED = previousTls;
+  if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = previousNodeEnv;
+  for (const key of envKeys) {
+    if (previousEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = previousEnv[key];
+  }
+  fs.rmSync(unitRoot, { recursive: true, force: true });
+}
+
+// --- 真实 CLI 构建：工厂输出可直接被 rspack 消费，发布脚本随产物交付 ---
+
+const fixture = cliSeam.createFixtureApp(
+  {
+    'package.json': JSON.stringify({ name: 'fixture-subapp', version: '1.0.0', private: true }),
+    'rspack.config.js': [
+      "const { createSubAppRspackConfig } = require('@d-matrix/mf-preset');",
+      'module.exports = createSubAppRspackConfig({',
+      '  devHosts: { dev: "local.dev.test", qa: "local.qa.test" },',
+      '  uniqueName: "fixtureSubAppUnique",',
+      '  mfName: "fixtureSubApp",',
+      '});',
+    ].join('\n'),
+    'src/standalone.tsx': "import './app.scss';\nconsole.log('standalone');\n",
+    'src/export-app.tsx': 'export default () => null;\n',
+    'src/app.scss': '.fixture-app { color: #ff0000; }\n',
+    'src/index.html': '<!doctype html><html><head><meta name="version" content="<%= VERSION %>"><meta name="env" content="<%= CONFIG_ENV %>"></head><body><div id="root"></div></body></html>',
+  },
+  { linkPackages: ['@rspack/core'] },
+);
+
+try {
+  const env = { NODE_ENV: 'production' };
+  const build = cliSeam.runBuild(fixture.dir, { env });
+  assert.strictEqual(build.status, 0, `sub-app build failed:\n${build.stdout}\n${build.stderr}`);
+
+  const dist = path.join(fixture.dir, 'main', 'dist');
+  const distFiles = fs.readdirSync(dist);
+  assert.ok(distFiles.some((file) => /^main\.[a-f0-9]{8}\.js$/.test(file)), '入口文件应带 contenthash');
+  for (const asset of ['remoteEntry.js', 'mf-manifest.json', 'index.html', 'postbuild.js']) {
+    assert.ok(fs.existsSync(path.join(dist, asset)), `产物缺失：${asset}`);
+  }
+
+  const cliConfig = cliSeam.loadCliConfig(fixture.dir, { env });
+  assert.strictEqual(cliConfig.output.uniqueName, 'fixtureSubAppUnique');
+  assert.strictEqual(cliConfig.mode, 'production');
+  assert.deepStrictEqual(cliConfig.target, ['web', 'es5']);
+  assert.strictEqual(countMatchingRules(cliConfig.module.rules, 'app.scss'), 1);
+  assert.strictEqual(countMatchingRules(cliConfig.module.rules, 'standalone.tsx'), 1);
+  assert.strictEqual(cliSeam.findPlugins(cliConfig, 'ModuleFederationPlugin').length, 1);
+  const defineEntries = cliSeam.findPlugins(cliConfig, 'DefinePlugin');
+  assert.ok(defineEntries.length >= 2, 'NODE_ENV 与 CONFIG_ENV 应分别定义');
+  assert.ok(
+    defineEntries.some((plugin) => plugin.options && plugin.options.CONFIG_ENV === '"CONFIG_ENV_OVERRIDE"'),
+    '生产构建应写入 CONFIG_ENV_OVERRIDE',
+  );
+  assert.strictEqual(cliConfig.devServer.port, 3002);
+
+  // optimization 基线同样由工厂下发：minimizer 组合、CSS 目标与 splitChunks 分组
+  assert.deepStrictEqual(
+    cliConfig.optimization.minimizer.map((plugin) => plugin.__class),
+    ['SwcJsMinimizerRspackPlugin', 'LightningCssMinimizerRspackPlugin'],
+  );
+  assert.deepStrictEqual(cliConfig.optimization.minimizer[1].options.minimizerOptions, {
+    targets: 'chrome >= 48',
+    errorRecovery: false,
+  });
+  assert.strictEqual(cliConfig.optimization.splitChunks.chunks, 'all');
+  assert.deepStrictEqual(Object.keys(cliConfig.optimization.splitChunks.cacheGroups), ['vendors', 'styles']);
+  assert.strictEqual(cliConfig.optimization.splitChunks.cacheGroups.styles.enforce, true);
+  assert.strictEqual(cliConfig.optimization.splitChunks.cacheGroups.styles.priority, -10);
+
+  // 新工厂是 doctor 认可的合法配置形态，CI 模板不会误报缺少 MF 插件
+  const doctorErrors = doctor(fixture.dir).filter((finding) => finding.level === 'error');
+  assert.deepStrictEqual(doctorErrors, [], `doctor 错误：${JSON.stringify(doctorErrors)}`);
+
+  // 发布脚本在产物目录直接运行：外部流水线的调用方式不变
+  fs.writeFileSync(path.join(dist, 'probe.txt'), 'VERSION_OVERRIDE CONFIG_ENV_OVERRIDE PUBLIC_PATH_OVERRIDE');
+  // 单个产物不可写时只记录错误并跳过，不能让整个发布脚本中止
+  const readonlyPath = path.join(dist, 'readonly.txt');
+  fs.writeFileSync(readonlyPath, 'VERSION_OVERRIDE');
+  fs.chmodSync(readonlyPath, 0o444);
+  const post = spawnSync(process.execPath, ['postbuild.js', 'version=1.2.3', 'env=qa'], {
+    cwd: dist,
+    encoding: 'utf8',
+  });
+  assert.strictEqual(post.status, 0, `postbuild failed:\n${post.stdout}\n${post.stderr}`);
+  assert.strictEqual(
+    fs.readFileSync(path.join(dist, 'probe.txt'), 'utf8'),
+    '1.2.3 qa /fixture-subapp/',
+    '三个占位符应由 preset 交付的脚本按 package.json 名称替换',
+  );
+  assert.strictEqual(fs.readFileSync(readonlyPath, 'utf8'), 'VERSION_OVERRIDE', '不可写产物应被跳过');
+  fs.chmodSync(readonlyPath, 0o644);
+} finally {
+  fixture.cleanup();
+}
+
+console.log('subapp config passed');

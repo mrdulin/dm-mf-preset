@@ -27,6 +27,12 @@ export type MFPresetOptions = {
   devServer?: Record<string, unknown>;
 };
 
+export type SubAppIdentity = {
+  devHosts: Record<string, string>;
+  uniqueName: string;
+  mfName: string;
+};
+
 export type DoctorFinding = {
   rule: string;
   level: 'error' | 'warning';
@@ -38,6 +44,8 @@ export function createMFRspackConfig(options: MFPresetOptions): {
   plugins: unknown[];
   devServer: Record<string, unknown>;
 };
+
+export function createSubAppRspackConfig(options: SubAppIdentity): Record<string, unknown>;
 
 export function doctor(root?: string): DoctorFinding[];
 

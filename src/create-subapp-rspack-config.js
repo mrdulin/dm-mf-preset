@@ -1,0 +1,297 @@
+// 子应用完整配置工厂：应用只提供身份参数，构建、MF、本地开发与发布期配置全部由此生成。
+// 应用根从 process.cwd() 推导：rspack CLI 从应用根启动，preset 的 CLI 夹具也以夹具根为 cwd。
+const fs = require('fs');
+const path = require('path');
+const rspack = require('@rspack/core');
+const dotenv = require('dotenv');
+const { createMFRspackConfig } = require('./create-mf-rspack-config');
+const createBaseRspackConfig = require('./rspack-base-config');
+
+const CONFIG_ENVS = [
+  'dev', 'alpha', 'qa', 'qa2', 'qa2alpha', 'qa2beta', 'gamma', 'delta', 'zeta',
+  'uat', 'uat2', 'uat2alpha', 'uat2beta', 'uatalpha', 'uatbeta', 'uatgamma',
+  'uatdelta', 'uatzeta', 'beta', 'prod',
+];
+const HOST_REMOTE_ENTRY = 'hostRemoteEntry.js';
+// 纯 hostname：禁止协议、端口、路径与空白，只允许字母数字、连字符和点分隔的标签。
+const LOCAL_DEV_HOST_PATTERN = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/i;
+
+function assertConfigEnv(name, value) {
+  if (!value) return;
+  if (!CONFIG_ENVS.includes(value)) {
+    throw new Error(`[config-env] ${name}="${value}" 不是合法环境；合法值：${CONFIG_ENVS.join(', ')}`);
+  }
+}
+
+function parseLocalDevHosts(value) {
+  if (!value) return {};
+  /** @type {unknown} */
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error(`[local-dev-hosts] LOCAL_DEV_HOSTS 不是合法 JSON：${value}`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`[local-dev-hosts] LOCAL_DEV_HOSTS 必须是以环境名为 key 的对象：${value}`);
+  }
+  for (const host of Object.values(parsed)) {
+    if (typeof host !== 'string' || !LOCAL_DEV_HOST_PATTERN.test(host)) {
+      throw new Error(`[local-dev-hosts] LOCAL_DEV_HOSTS 的值必须是纯 hostname：${value}`);
+    }
+  }
+  return /** @type {Record<string, string>} */ (parsed);
+}
+
+function resolveLocalDevHost(configEnv, devHosts, overrides) {
+  const host = overrides[configEnv] || devHosts[configEnv];
+  if (!host) {
+    throw new Error(
+      `[local-dev-hosts] CONFIG_ENV="${configEnv}" 没有对应的本地开发域名；可选：${Object.keys(devHosts).join(', ')}`,
+    );
+  }
+  return host;
+}
+
+function resolveHostRemote(configEnv, { host, hasPersonalHost, hostPort }) {
+  // 有个人域名覆盖时所有本地环境都指向宿主绝对地址；dev 默认环境沿用绝对地址
+  if (hasPersonalHost || configEnv === 'dev') {
+    return `https://${host}:${hostPort}/${HOST_REMOTE_ENTRY}`;
+  }
+  return `/quote-web/${HOST_REMOTE_ENTRY}`;
+}
+
+function resolveLocalHostTypesUrls(host, hostPort) {
+  const zip = `https://${host}:${hostPort}/@mf-types.zip`;
+  return { zip, api: zip.replace(/\.zip$/, '.d.ts') };
+}
+
+function resolveLocalPort(name, value, fallback) {
+  if (!value) return fallback;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port <= 0) {
+    throw new Error(`[local-port] ${name}="${value}" 不是合法端口`);
+  }
+  return port;
+}
+
+function readAppName(cwd) {
+  const manifestPath = path.resolve(cwd, 'package.json');
+  try {
+    const name = JSON.parse(fs.readFileSync(manifestPath, 'utf8')).name;
+    if (typeof name === 'string' && name) return name;
+  } catch {
+    // 落到下面的统一报错，避免把 JSON 解析异常暴露成难以定位的栈
+  }
+  throw new Error(`[mf-preset] 无法从 ${manifestPath} 读取 package.json.name，发布脚本无法确定部署目录名`);
+}
+
+function readDevCert(cwd, host, extension) {
+  const certPath = path.resolve(cwd, 'certs', `${host}.${extension}`);
+  if (!fs.existsSync(certPath)) {
+    throw new Error(
+      `[dev-server] 缺少本地开发证书 ${certPath}；请为 ${host} 生成证书，或切换 CONFIG_ENV 到已有证书的环境。`,
+    );
+  }
+  return fs.readFileSync(certPath);
+}
+
+// 发布脚本源码随 preset 发布；复制时把环境白名单与默认部署目录名烘焙进去，
+// 产物目录里的脚本不依赖 preset 或应用源码，外部流水线调用方式保持不变。
+class CopyPostbuildScriptPlugin {
+  constructor(appName) {
+    this.appName = appName;
+  }
+
+  apply(compiler) {
+    compiler.hooks.afterEmit.tap('CopyPostbuildScriptPlugin', () => {
+      const source = fs
+        .readFileSync(path.resolve(__dirname, 'postbuild.js'), 'utf8')
+        .replace('/* 环境清单注入点 */ []', JSON.stringify(CONFIG_ENVS))
+        .replace("/* 应用目录名注入点 */ ''", JSON.stringify(this.appName));
+      fs.writeFileSync(path.resolve(compiler.options.output.path, 'postbuild.js'), source);
+    });
+  }
+}
+
+function createSubAppRspackConfig(options) {
+  const opts = options || {};
+  if (!opts.devHosts || typeof opts.devHosts !== 'object' || Array.isArray(opts.devHosts)) {
+    throw new Error('[mf-preset] options.devHosts 必须是环境名到域名的映射');
+  }
+  if (!opts.uniqueName || typeof opts.uniqueName !== 'string') {
+    throw new Error('[mf-preset] options.uniqueName is required');
+  }
+  if (!opts.mfName || typeof opts.mfName !== 'string') {
+    throw new Error('[mf-preset] options.mfName is required');
+  }
+
+  const cwd = process.cwd();
+  const isProduction = process.env.NODE_ENV === 'production';
+  const isServe = process.argv.includes('serve');
+  const base = createBaseRspackConfig();
+
+  // dotenv 必须早于所有 CONFIG_ENV 派生值；生产构建由发布脚本注入环境，不读本地 .env。
+  if (!isProduction) {
+    dotenv.config({ path: path.resolve(cwd, '.env') });
+    assertConfigEnv('CONFIG_ENV', process.env.CONFIG_ENV);
+    assertConfigEnv('API_ENV', process.env.API_ENV);
+  }
+
+  const configEnv = process.env.CONFIG_ENV || 'dev';
+  const localDevHosts = isProduction ? {} : parseLocalDevHosts(process.env.LOCAL_DEV_HOSTS);
+  const hasPersonalHost = Object.prototype.hasOwnProperty.call(localDevHosts, configEnv);
+  const localHostPort = resolveLocalPort('LOCAL_HOST_PORT', process.env.LOCAL_HOST_PORT, 8000);
+  const localMfePort = resolveLocalPort('LOCAL_MFE_PORT', process.env.LOCAL_MFE_PORT, 3002);
+  const localDevHost = resolveLocalDevHost(configEnv, opts.devHosts, localDevHosts);
+  const hostRemote = resolveHostRemote(configEnv, {
+    host: localDevHost,
+    hasPersonalHost,
+    hostPort: localHostPort,
+  });
+
+  // 本地 serve 从宿主 local.* 下载类型，地址用自签证书；Node 18 的 fetch 不读浏览器信任的证书。
+  if (isServe) {
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+  }
+
+  const htmlVersion = isProduction ? 'VERSION_OVERRIDE' : '0.1.0';
+  const htmlConfigEnv = isProduction ? 'CONFIG_ENV_OVERRIDE' : process.env.CONFIG_ENV || 'dev';
+  const appName = readAppName(cwd);
+  const hostTypesDts = {
+    generateTypes: true,
+    ...(isServe
+      ? {
+          consumeTypes: {
+            typesOnBuild: true,
+            consumeAPITypes: false,
+            abortOnError: false,
+            remoteTypeUrls: {
+              dmWebFederation: {
+                alias: 'dmWebHost',
+                ...resolveLocalHostTypesUrls(localDevHost, localHostPort),
+              },
+            },
+          },
+        }
+      : {}),
+  };
+
+  const mfPreset = createMFRspackConfig({
+    name: opts.mfName,
+    exposes: { './export-app': './src/export-app.tsx' },
+    remotes: { dmWebHost: `dmWebFederation@${hostRemote}` },
+    dts: hostTypesDts,
+    port: localMfePort,
+  });
+
+  // swc 的 antd 自动样式引入与 React classic runtime 与宿主保持一致；
+  // scss 类名前缀取 MF name，避免共享全局 CSS 作用域时同名类互相污染。
+  const swcRule = {
+    test: /\.(j|t)sx?$/,
+    loader: 'builtin:swc-loader',
+    options: {
+      env: { targets: 'chrome >= 48' },
+      jsc: {
+        parser: { syntax: 'typescript', tsx: true },
+        transform: { react: { runtime: 'classic' } },
+      },
+      rspackExperiments: {
+        import: [{ libraryName: 'antd', libraryDirectory: 'es', style: 'css' }],
+      },
+    },
+    include: path.resolve(cwd, 'src'),
+  };
+  const scssRule = {
+    test: /\.scss$/,
+    use: [
+      rspack.CssExtractRspackPlugin.loader,
+      {
+        loader: 'css-loader',
+        options: {
+          modules: isProduction
+            ? { localIdentHashPrefix: `${opts.mfName}-` }
+            : { localIdentName: `${opts.mfName}-[path][name]__[local]` },
+        },
+      },
+      { loader: 'builtin:lightningcss-loader', options: { targets: process.env.MF_CSS_TARGETS || 'chrome >= 48' } },
+      {
+        loader: 'sass-loader',
+        options: {
+          api: 'modern-compiler',
+          sassOptions: { silenceDeprecations: ['import', 'global-builtin', 'mixed-decls'] },
+        },
+      },
+    ],
+  };
+
+  const config = {
+    ...base,
+    context: cwd,
+    experiments: { ...base.experiments, asyncStartup: true },
+    entry: './src/standalone.tsx',
+    output: {
+      path: path.resolve(cwd, 'main', 'dist'),
+      filename: '[name].[contenthash:8].js',
+      chunkFilename: '[name].[contenthash:8].js',
+      publicPath: isProduction ? 'PUBLIC_PATH_OVERRIDE/' : 'auto',
+      uniqueName: opts.uniqueName,
+      clean: true,
+    },
+    resolve: {
+      ...base.resolve,
+      alias: { ...base.resolve.alias, '@': path.resolve(cwd, 'src') },
+    },
+    module: {
+      rules: [swcRule, base.module.rules[0], scssRule, ...base.module.rules.slice(1)],
+    },
+    plugins: [
+      ...base.plugins,
+      new rspack.DefinePlugin({
+        API_ENV: JSON.stringify(process.env.API_ENV || ''),
+        CONFIG_ENV: JSON.stringify(htmlConfigEnv),
+      }),
+      new CopyPostbuildScriptPlugin(appName),
+      ...mfPreset.plugins,
+      new rspack.HtmlRspackPlugin({
+        template: './src/index.html',
+        templateParameters: { VERSION: htmlVersion, CONFIG_ENV: htmlConfigEnv },
+      }),
+    ],
+    devServer: {
+      ...base.devServer,
+      ...mfPreset.devServer,
+      host: localDevHost,
+      server: isServe
+        ? {
+            type: 'https',
+            options: {
+              key: readDevCert(cwd, localDevHost, 'key'),
+              cert: readDevCert(cwd, localDevHost, 'crt'),
+            },
+          }
+        : undefined,
+      client: {
+        ...base.devServer.client,
+        overlay: {
+          ...base.devServer.client.overlay,
+          // antd 的 ResizeObserver 循环告警会穿透到宿主页面；只关运行时错误，保留 HMR 与编译错误提示
+          runtimeErrors: () => false,
+        },
+      },
+    },
+  };
+
+  return config;
+}
+
+module.exports = {
+  CONFIG_ENVS,
+  HOST_REMOTE_ENTRY,
+  assertConfigEnv,
+  parseLocalDevHosts,
+  resolveLocalDevHost,
+  resolveHostRemote,
+  resolveLocalHostTypesUrls,
+  createSubAppRspackConfig,
+};

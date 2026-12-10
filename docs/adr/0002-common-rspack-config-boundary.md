@@ -1,3 +1,7 @@
+---
+status: superseded by ADR-0006 (子应用路径)
+---
+
 # 通用构建配置以「骨架 + 参数化差异」下沉，宿主不消费
 
 宿主 dm-web-react 与子应用共享大量 rspack 配置，但差异项（chrome target、React runtime、入口与输出路径）与宿主定制项（多入口、SharedWorker、Copy、devServer proxy）不能一刀切对齐。我们决定 preset 只抽与业务无关的静态构建骨架（loader 链骨架、optimization、通用插件与 devServer 通用项），`optimization` 作为可关闭的默认基线；随应用变化的规则（如带 CSS Module 前缀的 scss 规则）由应用在自己的 `rspack.config.js` 中提供，宿主保持现状、不消费 preset 配置。这样子应用能复用宿主的构建优化，又不把宿主的值强加给现有子应用。

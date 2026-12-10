@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0006
 ---
 
 # 通用配置骨架通过 rspack CLI extends 继承，而非工厂合并
