@@ -125,6 +125,10 @@ function createSubAppRspackConfig(options) {
   if (!opts.mfName || typeof opts.mfName !== 'string') {
     throw new Error('[mf-preset] options.mfName is required');
   }
+  // 白名单参数只校验外层数组形状：proxy 项的形状由 rspack 决定，逐项校验会挡掉合法的高级用法
+  if (opts.devServerProxy !== undefined && !Array.isArray(opts.devServerProxy)) {
+    throw new Error('[mf-preset] options.devServerProxy 必须是数组');
+  }
 
   const cwd = process.cwd();
   const isProduction = process.env.NODE_ENV === 'production';
@@ -144,12 +148,18 @@ function createSubAppRspackConfig(options) {
   const hasPersonalHost = Object.prototype.hasOwnProperty.call(localDevHosts, configEnv);
   const localHostPort = resolveLocalPort('LOCAL_HOST_PORT', process.env.LOCAL_HOST_PORT, 8000);
   const localMfePort = resolveLocalPort('LOCAL_MFE_PORT', process.env.LOCAL_MFE_PORT, 3002);
-  const localDevHost = resolveLocalDevHost(configEnv, opts.devHosts, localDevHosts);
-  const hostRemote = resolveHostRemote(configEnv, {
-    host: localDevHost,
-    hasPersonalHost,
-    hostPort: localHostPort,
-  });
+  // 生产构建与 CONFIG_ENV 无关：发布环境由 postbuild 的 env 参数决定，CI 不提供 CONFIG_ENV。
+  // 若沿用本地推导，CONFIG_ENV 缺失会回落到 dev，把宿主 remote 写成不可达的本地域名。
+  const localDevHost = isProduction
+    ? undefined
+    : resolveLocalDevHost(configEnv, opts.devHosts, localDevHosts);
+  const hostRemote = isProduction
+    ? `/quote-web/${HOST_REMOTE_ENTRY}`
+    : resolveHostRemote(configEnv, {
+        host: localDevHost,
+        hasPersonalHost,
+        hostPort: localHostPort,
+      });
 
   // 本地 serve 从宿主 local.* 下载类型，地址用自签证书；Node 18 的 fetch 不读浏览器信任的证书。
   if (isServe) {
@@ -262,7 +272,10 @@ function createSubAppRspackConfig(options) {
     devServer: {
       ...base.devServer,
       ...mfPreset.devServer,
-      host: localDevHost,
+      host: localDevHost || 'localhost',
+      // 子应用本地联调代理只在 serve 写入：build/CI 配置里出现 dev-server 专属字段会误导后续工具。
+      // 整体写入而非合并：preset 当前没有 proxy 来源，应用传入的数组就是最终值。
+      ...(isServe && opts.devServerProxy ? { proxy: opts.devServerProxy } : {}),
       server: isServe
         ? {
             type: 'https',

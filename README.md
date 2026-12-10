@@ -52,11 +52,13 @@ module.exports = createMFRspackConfig({
 
 `uniqueName` and `mfName` are independent: the first is the rspack output identifier, the second names the MF container and prefixes CSS Module class names. `devHosts` maps `CONFIG_ENV` to local hostnames; personal overrides come from `LOCAL_DEV_HOSTS` in the app-root `.env`, which is read only outside production. `LOCAL_HOST_PORT` and `LOCAL_MFE_PORT` override the default 8000/3002 ports. During `serve` the factory also consumes host types from `local.<env>:8000/@mf-types.zip` and relaxes TLS verification for the self-signed local certificate; production/CI builds do neither.
 
+子应用独立 `serve` 需要连接本地后端时，可额外传 `devServerProxy`：数组形状与 rspack `devServer.proxy` 原生一致（每项含 `context`、`target`、`pathRewrite`、`changeOrigin`、`secure` 等），工厂原样整体写入，不合并也不逐项校验。该字段只在 `serve` 生效，build/CI 配置里不写；宿主集成场景的 proxy 仍由宿主自己维护。
+
 The CSS baseline is `chrome >= 48`. Set `process.env.MF_CSS_TARGETS` before requiring the factory to change the `.css` chain, scss chain and CSS minimizer together. `@rspack/core` stays a peer (`>=1.7.4`); loaders, sass, dotenvx and the MF plugin are preset dependencies, so apps need not install them.
 
-Production builds write `VERSION_OVERRIDE`-style deployment tokens (`VERSION_OVERRIDE`, `CONFIG_ENV_OVERRIDE`, `PUBLIC_PATH_OVERRIDE`). The preset copies `postbuild.js` into the output directory with the environment whitelist and the app's `package.json` name baked in; the release pipeline can keep invoking `node postbuild.js version=<v> env=<env>` from that directory. Development builds write real values and never enter the replacement step.
+Production builds write `VERSION_OVERRIDE`-style deployment tokens (`VERSION_OVERRIDE`, `CONFIG_ENV_OVERRIDE`, `PUBLIC_PATH_OVERRIDE`) and always resolve the host remote to `/quote-web/hostRemoteEntry.js` without consulting `CONFIG_ENV`; only serve/dev builds derive a local host from `CONFIG_ENV` and `devHosts`. The preset copies `postbuild.js` into the output directory with the environment whitelist and the app's `package.json` name baked in; the release pipeline can keep invoking `node postbuild.js version=<v> env=<env>` from that directory. Development builds write real values and never enter the replacement step.
 
-Host-only configuration remains absent: multi-entry, SharedWorker, local proxies, and diagnostic/enhancement plugins (`ReactRefreshPlugin`, `RetryChunkLoadPlugin`, `RsdoctorRspackPlugin`, `TsCheckerRspackPlugin`, code-inspector).
+Host-only configuration remains absent: multi-entry, SharedWorker, and diagnostic/enhancement plugins (`ReactRefreshPlugin`, `RetryChunkLoadPlugin`, `RsdoctorRspackPlugin`, `TsCheckerRspackPlugin`, code-inspector). Host integration proxies stay in the host config; the sub-app's only dev-server extension point is `devServerProxy` for local development.
 
 ## Doctor
 

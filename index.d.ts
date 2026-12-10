@@ -1,3 +1,5 @@
+import type { Configuration } from '@rspack/core';
+
 export type MFDtsConsumeOptions = {
   typesOnBuild?: boolean;
   consumeAPITypes?: boolean;
@@ -31,6 +33,8 @@ export type SubAppIdentity = {
   devHosts: Record<string, string>;
   uniqueName: string;
   mfName: string;
+  /** 子应用本地联调代理：按 rspack devServer.proxy 原生数组形状传入，仅 serve 生效 */
+  devServerProxy?: NonNullable<Configuration['devServer']>['proxy'];
 };
 
 export type DoctorFinding = {

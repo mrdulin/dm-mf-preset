@@ -104,6 +104,12 @@ const envKeys = ['CONFIG_ENV', 'API_ENV', 'LOCAL_MFE_PORT', 'LOCAL_HOST_PORT', '
 const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 
 try {
+  // 白名单参数只接受数组：非法形状在工厂入口即失败，不把错误延迟到 rspack 运行时
+  assert.throws(
+    () => withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, devServerProxy: { '/api': 'http://127.0.0.1:8080' } })),
+    /devServerProxy 必须是数组/,
+  );
+
   delete process.env.NODE_ENV;
   const devConfig = withCwd(unitRoot, () => createSubAppRspackConfig(identity));
 
@@ -140,17 +146,36 @@ try {
   assert.ok(nodeEnvPlugin, '工厂应注册 DefinePlugin');
 
   // serve 才拉宿主类型与放行自签证书；两份配置共享同一份 hostRemote 推导
+  // 子应用本地联调代理按 rspack 原生形状原样透传，工厂不拷贝、不改写数组项
+  const devServerProxy = [
+    { context: ['/api'], target: 'http://127.0.0.1:8080', changeOrigin: true, secure: false },
+  ];
   process.argv.push('serve');
-  const serveConfig = withCwd(unitRoot, () => createSubAppRspackConfig(identity));
+  const serveConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, devServerProxy }));
   assert.strictEqual(process.env.NODE_TLS_REJECT_UNAUTHORIZED, '0');
+  assert.strictEqual(serveConfig.devServer.proxy, devServerProxy, 'proxy 数组应原样透传');
   const mfPlugin = serveConfig.plugins.find((plugin) => plugin.constructor.name.includes('ModuleFederation'));
   assert.ok(mfPlugin, '工厂应注册 ModuleFederationPlugin');
   process.argv.splice(process.argv.indexOf('serve'), 1);
 
+  // build/CI 不写 proxy：dev-server 字段只在 serve 有意义；
+  // 用键存在性断言而非值断言，才能区分「未写该键」与「写了值为 undefined 的键」
+  const buildConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, devServerProxy }));
+  assert.ok(!Object.prototype.hasOwnProperty.call(buildConfig.devServer, 'proxy'));
+
   // 生产态只写占位符，绝不写真实环境值；CI 不读 .env / 证书
+  // 复现线上发布：CI 不提供 CONFIG_ENV，生产构建不得因此回落到本地 dev remote
+  delete process.env.CONFIG_ENV;
   process.env.NODE_ENV = 'production';
-  const prodConfig = withCwd(unitRoot, () => createSubAppRspackConfig(identity));
+  // 生产构建即使传了 proxy 也不写：CI 产物里不应残留任何本地联调配置
+  const prodConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, devServerProxy }));
   assert.strictEqual(prodConfig.output.publicPath, 'PUBLIC_PATH_OVERRIDE/');
+  const prodMfPlugin = prodConfig.plugins.find((plugin) => plugin.constructor.name.includes('ModuleFederation'));
+  assert.strictEqual(
+    prodMfPlugin._options.remotes.dmWebHost,
+    'dmWebFederation@/quote-web/hostRemoteEntry.js',
+    '生产构建不应把宿主 remote 写成 CONFIG_ENV 派生的本地地址',
+  );
   // NODE_ENV 在工厂被调用时才生效：加载模块后切到 production，mode 与 NODE_ENV 定义都必须是生产值
   assert.strictEqual(prodConfig.mode, 'production');
   const nodeEnvDefine = prodConfig.plugins.find((plugin) => plugin.constructor.name === 'DefinePlugin');
@@ -162,6 +187,7 @@ try {
     CONFIG_ENV: 'CONFIG_ENV_OVERRIDE',
   });
   assert.strictEqual(prodConfig.devServer.server, undefined);
+  assert.ok(!Object.prototype.hasOwnProperty.call(prodConfig.devServer, 'proxy'), '生产构建不应写入本地联调代理');
 } finally {
   process.argv.splice(0, process.argv.length, ...previousArgv);
   if (previousTls === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
