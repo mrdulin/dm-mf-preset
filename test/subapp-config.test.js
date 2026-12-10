@@ -123,6 +123,7 @@ try {
   assert.strictEqual(devConfig.context, unitRoot);
   assert.strictEqual(devConfig.entry, './src/standalone.tsx');
   assert.ok(devConfig.plugins.some((plugin) => plugin.constructor.name === 'HtmlRspackPlugin'));
+  assert.ok(!devConfig.plugins.some((plugin) => plugin.constructor.name === 'NormalModuleReplacementPlugin'));
   assert.strictEqual(devConfig.output.uniqueName, 'mfeUnitUnique');
   assert.strictEqual(devConfig.output.path, path.join(unitRoot, 'main', 'dist'));
   assert.strictEqual(devConfig.output.publicPath, 'auto');
@@ -173,7 +174,8 @@ try {
   assert.ok(!Object.prototype.hasOwnProperty.call(buildConfig.devServer, 'proxy'));
   assert.strictEqual(buildConfig.entry, './src/export-app.tsx');
   assert.ok(!buildConfig.plugins.some((plugin) => plugin.constructor.name === 'HtmlRspackPlugin'));
-  assert.ok(buildConfig.plugins.some((plugin) => plugin.constructor.name === 'IgnorePlugin'));
+  assert.ok(buildConfig.plugins.some((plugin) => plugin.constructor.name === 'NormalModuleReplacementPlugin'));
+  assert.ok(!buildConfig.plugins.some((plugin) => plugin.constructor.name === 'IgnorePlugin'));
 
   // 生产态只写占位符，绝不写真实环境值；CI 不读 .env / 证书
   // 复现线上发布：CI 不提供 CONFIG_ENV，生产构建不得因此回落到本地 dev remote
@@ -278,6 +280,21 @@ try {
     assert.ok(!css.includes(token), `remote 产物不应包含全局样式：${token}`);
   }
   assert.ok(css.includes('fixture-local'), 'remote 产物仍应包含应用自身样式');
+
+  // 排除的样式是副作用导入：rspack 不能把它们变成运行时抛 MODULE_NOT_FOUND 的桩。
+  // 只查 CSS 会漏掉这一层——IgnorePlugin 的实现正是产出 JS 桩而能通过上面的 CSS 断言。
+  const js = distFiles
+    .filter((file) => file.endsWith('.js'))
+    .map((file) => fs.readFileSync(path.join(dist, file), 'utf8'))
+    .join('\n');
+  for (const token of [
+    'antd/lib/empty/style/css',
+    'antd/dist/antd.css',
+    '@dm/dmui-v4/dist/dmui-v4.css',
+    'tailwindcss/tailwind.css',
+  ]) {
+    assert.ok(!js.includes(`Cannot find module '${token}'`), `remote 产物不应含被排除样式的缺失桩：${token}`);
+  }
 
   const cliConfig = cliSeam.loadCliConfig(fixture.dir, { env });
   assert.strictEqual(cliConfig.output.uniqueName, 'fixtureSubAppUnique');

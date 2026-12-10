@@ -28,6 +28,20 @@ function shouldIgnoreRemoteGlobalCss(resource, context) {
   return REMOTE_GLOBAL_CSS_PATTERNS.some((pattern) => pattern.test(identifier));
 }
 
+// rspack 1.7.12 的 IgnorePlugin 会把被忽略的模块替换成运行时抛 MODULE_NOT_FOUND 的桩；
+// 全局样式是副作用导入，改成解析到空模块，既排除宿主已提供的 CSS，也不会让远端产物加载即崩。
+// 先用请求前缀筛一遍，避免把每条 import 都送进 shouldIgnoreRemoteGlobalCss 拼字符串。
+const REMOTE_GLOBAL_CSS_REQUEST_PREFIX = /^(@dm\/dmui-v4\/|antd\/|tailwindcss\/)/;
+
+function createRemoteGlobalCssReplacementPlugin() {
+  const emptyStyle = path.resolve(__dirname, 'empty-style.js');
+  return new rspack.NormalModuleReplacementPlugin(REMOTE_GLOBAL_CSS_REQUEST_PREFIX, (resource) => {
+    if (shouldIgnoreRemoteGlobalCss(resource.request, resource.context)) {
+      resource.request = emptyStyle;
+    }
+  });
+}
+
 // 纯 hostname：禁止协议、端口、路径与空白，只允许字母数字、连字符和点分隔的标签。
 const LOCAL_DEV_HOST_PATTERN = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/i;
 
@@ -222,7 +236,7 @@ function createSubAppRspackConfig(options) {
   const modePlugins = isRemoteBuild
     ? [
         new CopyPostbuildScriptPlugin(appName),
-        new rspack.IgnorePlugin({ checkResource: shouldIgnoreRemoteGlobalCss }),
+        createRemoteGlobalCssReplacementPlugin(),
       ]
     : [
         new rspack.HtmlRspackPlugin({
@@ -336,6 +350,7 @@ module.exports = {
   HOST_REMOTE_ENTRY,
   assertConfigEnv,
   shouldIgnoreRemoteGlobalCss,
+  createRemoteGlobalCssReplacementPlugin,
   parseLocalDevHosts,
   resolveLocalDevHost,
   resolveHostRemote,

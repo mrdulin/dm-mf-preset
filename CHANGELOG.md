@@ -1,5 +1,11 @@
 # @d-matrix/mf-preset
 
+## 0.6.1
+
+### Patch Changes
+
+- 修复 remote 模式全局样式排除：rspack 1.7.12 的 `IgnorePlugin` 会把被排除的样式入口替换成运行时抛 `MODULE_NOT_FOUND` 的桩，导致宿主内嵌子应用加载即报错；改为把这些请求解析到空模块，保留 CSS 排除且不阻断产物加载。
+
 ## 0.6.0
 
 ### Minor Changes
