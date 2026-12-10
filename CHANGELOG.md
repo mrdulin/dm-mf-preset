@@ -1,11 +1,16 @@
 # @d-matrix/mf-preset
 
+## 0.5.3
+
+### Patch Changes
+
+- 子应用完整配置工厂新增可选 `devServerProxy`：按 rspack `devServer.proxy` 原生数组形状整体写入，仅在 `serve` 时生效，支持子应用独立本地联调连接后端服务。
+
 ## 0.5.2
 
 ### Patch Changes
 
 - 子应用生产构建固定使用 `/quote-web/hostRemoteEntry.js` 作为宿主 remote，不再读取 `CONFIG_ENV`，修复 CI 未提供该变量时回落到本地 dev 地址导致 RUNTIME-008 的问题。
-- 子应用完整配置工厂新增可选 `devServerProxy`：按 rspack `devServer.proxy` 原生数组形状整体写入，仅在 `serve` 时生效，支持子应用独立本地联调连接后端服务。
 
 ## 0.5.1
 
