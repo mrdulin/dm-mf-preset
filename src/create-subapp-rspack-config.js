@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const rspack = require('@rspack/core');
-const dotenv = require('dotenv');
+const dotenvx = require('@dotenvx/dotenvx');
 const { createMFRspackConfig } = require('./create-mf-rspack-config');
 const createBaseRspackConfig = require('./rspack-base-config');
 
@@ -131,9 +131,10 @@ function createSubAppRspackConfig(options) {
   const isServe = process.argv.includes('serve');
   const base = createBaseRspackConfig();
 
-  // dotenv 必须早于所有 CONFIG_ENV 派生值；生产构建由发布脚本注入环境，不读本地 .env。
+  // dotenvx 必须早于所有 CONFIG_ENV 派生值；生产构建由发布脚本注入环境，不读本地 .env。
+  // quiet 抑制 dotenvx 默认的注入摘要；缺失 .env 等错误仍会输出。
   if (!isProduction) {
-    dotenv.config({ path: path.resolve(cwd, '.env') });
+    dotenvx.config({ path: path.resolve(cwd, '.env'), quiet: true });
     assertConfigEnv('CONFIG_ENV', process.env.CONFIG_ENV);
     assertConfigEnv('API_ENV', process.env.API_ENV);
   }

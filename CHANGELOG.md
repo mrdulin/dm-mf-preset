@@ -1,5 +1,11 @@
 # @d-matrix/mf-preset
 
+## 0.5.1
+
+### Patch Changes
+
+- 发布脚本与子应用配置工厂改用 dotenvx，移除 dotenv/dotenv-cli；Node 最低版本提升到 18.19。
+
 ## 0.5.0
 
 ### Minor Changes

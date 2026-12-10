@@ -171,18 +171,19 @@ assert.ok(
 // 因此以 public access 发布，「内部使用」靠约定；changesets 的发布声明与之一致
 assert.strictEqual(releaseManifest.publishConfig.access, 'public', 'preset 应以 public access 发布');
 assert.strictEqual(require('../.changeset/config.json').access, 'public');
-// 依赖归属：工厂实际 import 的 MF 插件与 dotenv 由 preset 自持，应用只用 peer 的构建核心
+// 依赖归属：工厂实际 import 的 MF 插件与 dotenvx 由 preset 自持，应用只用 peer 的构建核心
 assert.ok(releaseManifest.dependencies['@module-federation/enhanced'], 'preset 应自持 MF 插件包');
-assert.ok(releaseManifest.dependencies.dotenv, 'preset 应自持 dotenv');
-assert.ok(
-  !(releaseManifest.peerDependencies || {})['@module-federation/enhanced'],
+assert.ok(releaseManifest.dependencies['@dotenvx/dotenvx'], 'preset 应自持 dotenvx');
+assert.deepStrictEqual(
+  Object.keys(releaseManifest.peerDependencies || {}),
+  ['@rspack/core'],
   'MF 插件由 preset 自持后不应再要求应用安装',
 );
 assert.strictEqual(releaseManifest.peerDependencies['@rspack/core'], '>=1.7.4');
-// 发布入口沿用既有凭证注入：dotenv 加载 .env → 校验 token → changeset publish
+// 发布入口沿用既有凭证注入：dotenvx 加载 .env → 校验 token → changeset publish
 assert.strictEqual(
   releaseManifest.scripts.release,
-  'dotenv -e .env -- node scripts/check-token.js && dotenv -e .env -- changeset publish',
+  'dotenvx run -f .env -- node scripts/check-token.js && dotenvx run -f .env -- changeset publish',
   '发布入口不应改变既有凭证注入约定',
 );
 // 废弃的 extends 入口不再发布

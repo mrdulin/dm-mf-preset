@@ -99,7 +99,7 @@ const identity = {
 const previousArgv = process.argv.slice();
 const previousTls = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
 const previousNodeEnv = process.env.NODE_ENV;
-// dotenv.config 会写进程环境；夹具之间必须隔离，否则单元测试的 .env 会污染 CLI fixture
+// dotenvx.config 会写进程环境；夹具之间必须隔离，否则单元测试的 .env 会污染 CLI fixture
 const envKeys = ['CONFIG_ENV', 'API_ENV', 'LOCAL_MFE_PORT', 'LOCAL_HOST_PORT', 'LOCAL_DEV_HOSTS'];
 const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 

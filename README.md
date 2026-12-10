@@ -52,7 +52,7 @@ module.exports = createMFRspackConfig({
 
 `uniqueName` and `mfName` are independent: the first is the rspack output identifier, the second names the MF container and prefixes CSS Module class names. `devHosts` maps `CONFIG_ENV` to local hostnames; personal overrides come from `LOCAL_DEV_HOSTS` in the app-root `.env`, which is read only outside production. `LOCAL_HOST_PORT` and `LOCAL_MFE_PORT` override the default 8000/3002 ports. During `serve` the factory also consumes host types from `local.<env>:8000/@mf-types.zip` and relaxes TLS verification for the self-signed local certificate; production/CI builds do neither.
 
-The CSS baseline is `chrome >= 48`. Set `process.env.MF_CSS_TARGETS` before requiring the factory to change the `.css` chain, scss chain and CSS minimizer together. `@rspack/core` stays a peer (`>=1.7.4`); loaders, sass, dotenv and the MF plugin are preset dependencies, so apps need not install them.
+The CSS baseline is `chrome >= 48`. Set `process.env.MF_CSS_TARGETS` before requiring the factory to change the `.css` chain, scss chain and CSS minimizer together. `@rspack/core` stays a peer (`>=1.7.4`); loaders, sass, dotenvx and the MF plugin are preset dependencies, so apps need not install them.
 
 Production builds write `VERSION_OVERRIDE`-style deployment tokens (`VERSION_OVERRIDE`, `CONFIG_ENV_OVERRIDE`, `PUBLIC_PATH_OVERRIDE`). The preset copies `postbuild.js` into the output directory with the environment whitelist and the app's `package.json` name baked in; the release pipeline can keep invoking `node postbuild.js version=<v> env=<env>` from that directory. Development builds write real values and never enter the replacement step.
 
