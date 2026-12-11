@@ -32,7 +32,6 @@ export type MFPresetOptions = {
 export type SubAppBuildMode = 'standalone' | 'remote';
 
 export type SubAppIdentity = {
-  devHosts: Record<string, string>;
   uniqueName: string;
   mfName: string;
   buildMode: SubAppBuildMode;
@@ -53,6 +52,9 @@ export function createMFRspackConfig(options: MFPresetOptions): {
 };
 
 export function createSubAppRspackConfig(options: SubAppIdentity): Record<string, unknown>;
+
+export function parseLocalDevHosts(value?: string): Record<string, string>;
+export function resolveLocalDevHost(configEnv: string, localDevHosts: Record<string, string>): string;
 
 export const BUILD_MODES: { readonly STANDALONE: 'standalone'; readonly REMOTE: 'remote' };
 

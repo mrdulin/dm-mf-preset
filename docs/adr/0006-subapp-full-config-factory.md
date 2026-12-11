@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: superseded by ADR-0011
 ---
 
 # 子应用完整配置由 preset 工厂生成，extends 骨架退出子应用路径
+
+> 本 ADR 的「三个应用身份参数」已由 [ADR-0011](./0011-local-hosts-as-single-source.md) 修订：`DEV_HOSTS` 从应用侧移除，域名唯一来源是 `.env` 的 `LOCAL_DEV_HOSTS`。其余结论不变。
 
 子应用的 rspack 配置文件退化为三个应用身份参数（`DEV_HOSTS`、`uniqueName`、`mfName`）的工厂调用：构建配置（swc/scss/CSS/asset/optimization/插件/Html/devServer）、MF 容器与 remote、宿主类型下载、本地证书与发布期占位符脚本全部由 preset 生成。发布脚本源码随 preset 发布，构建时复制到产物目录，外部发布流水线在产物目录调用它的命令保持不变。旧 `rspack.base` 静态骨架与 ADR 0002/0004 在子应用路径上被取代；宿主仍不消费 preset 配置。
 

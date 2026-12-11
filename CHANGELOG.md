@@ -1,5 +1,11 @@
 # @d-matrix/mf-preset
 
+## 0.7.0
+
+### Major Changes
+
+- 本地开发域名唯一来源改为 `.env` 的 `LOCAL_DEV_HOSTS`：移除 `createSubAppRspackConfig` 的 `devHosts` 入参与 `SubAppIdentity.devHosts` 类型字段，缺配置即报错（无内置回落）；所有本地环境的 host remote 统一为绝对地址。新增 `mf gen:cert` 子命令，按 `LOCAL_DEV_HOSTS` 全部域名一次性生成本地 HTTPS 证书。
+
 ## 0.6.1
 
 ### Patch Changes

@@ -1,37 +1,43 @@
 # @d-matrix/mf-preset
 
-Shared Rspack Module Federation preset, doctor and scaffolding for d-matrix MFEs.
+通用的 Rspack Module Federation 配置预设、诊断工具与脚手架。
 
-## Install
+## 安装
 
 ```bash
 npm install -D @d-matrix/mf-preset @rspack/core
 ```
 
-`@module-federation/enhanced` is a preset dependency, so factory users do not install it. Configs that construct `ModuleFederationPlugin` directly (bypassing the factory) still need their own copy; without it `npx mf doctor` reports `CONFIG-PLUGIN`.
+`@module-federation/enhanced` 是本预设的依赖，使用工厂时无需单独安装；绕过工厂自行构造 `ModuleFederationPlugin` 的配置仍需自己装一份，否则 `npx mf doctor` 会报 `CONFIG-PLUGIN`。
 
-## Usage
+## 快速开始（子应用）
 
-子应用只需声明身份参数，其余构建、MF、本地开发与发布期配置由 preset 生成：
+子应用只需声明身份参数，其余构建、MF、本地开发与发布期配置由**子应用完整配置工厂**（`createSubAppRspackConfig`：接收少量身份参数、生成子应用所需完整构建配置的生成器）生成：
 
 ```js
 const { createSubAppRspackConfig } = require('@d-matrix/mf-preset');
 
-const DEV_HOSTS = {
-  dev: 'local.dev.example.com',
-  qa: 'local.qa.example.com',
-  uat: 'local.uat.example.com',
-  prod: 'local.example.com',
-};
-
 module.exports = createSubAppRspackConfig({
-  devHosts: DEV_HOSTS,
   uniqueName: 'mfeExample',
   mfName: 'mfeExample',
+  buildMode: process.env.MF_BUILD_MODE,
 });
 ```
 
-宿主不消费该工厂，仍可使用底层 `createMFRspackConfig`：
+**应用身份参数**（必须由子应用自己声明的取值）是 rspack 唯一名 `uniqueName` 与联邦容器名 `mfName`。本地开发域名不属于身份参数，它来自**本地域名唯一来源**：应用根 `.env` 中的 `LOCAL_DEV_HOSTS`（JSON，按 `CONFIG_ENV` 取 host）。
+
+```dotenv
+CONFIG_ENV=dev
+LOCAL_DEV_HOSTS='{"dev":"local.dev.example.com","qa":"local.qa.example.com","uat":"local.uat.example.com","prod":"local.example.com"}'
+```
+
+该来源是 dev serve 的 host、remote URL 与证书文件名的共同推导起点；当前 `CONFIG_ENV` 缺少对应键时直接报错，没有内置兜底。
+
+首次开发前运行一次 `npx mf gen:cert` 生成本地 HTTPS 证书（见下方 `gen:cert`）。
+
+## 宿主用法
+
+宿主不走子应用完整配置工厂，仍可使用底层 `createMFRspackConfig`：
 
 ```js
 const { createMFRspackConfig } = require('@d-matrix/mf-preset');
@@ -44,35 +50,41 @@ module.exports = createMFRspackConfig({
 });
 ```
 
-底层工厂强制 `experiments.asyncStartup`、`manifest`、`shareStrategy: 'loaded-first'`、共享依赖基线与 dev-server CORS 头。基线包含 `react`、`react-dom`、`react-redux`、`lodash`、`moment`、`echarts/`、`antd/es/`、`@dm/dmui-v4` 与 `styled-components` 5.3.0，全部 `singleton: true`。`dts` 默认是 `false`；传 `true` 或配置对象可恢复类型消费。`shared` 按包深合并，`sharedVersions` 可只改基线最低版本；默认值由 `DEFAULT_SHARED_VERSIONS` 导出。
+底层工厂强制 `experiments.asyncStartup`、`manifest`、`shareStrategy: 'loaded-first'`、`shared` 基线、dev server 的 CORS 响应头与默认端口 3002。多入口、SharedWorker、诊断/增强插件等**宿主定制配置**（只服务于宿主、不属于本预设的配置）仍由宿主自行持有。
 
-## What the sub-app factory provides
+## 配置说明
 
-`createSubAppRspackConfig` derives the app root from `process.cwd()` and generates a complete config: `context`, `entry` (`./src/standalone.tsx`), `output` (`main/dist`, content-hashed names, `uniqueName`), `experiments.asyncStartup`, swc/scss/CSS/asset rules, `resolve` aliases (`@` → `src`), `optimization`, `DefinePlugin` (`NODE_ENV`, `API_ENV`, `CONFIG_ENV`), `CssExtractRspackPlugin`, `ProgressPlugin`, MF plugins, `HtmlRspackPlugin` (`./src/index.html`), dev-server host/port/HTTPS, and the postbuild script copy.
+子应用完整配置工厂从 `process.cwd()` 推导应用根，生成子应用所需的一切：`context`、`entry`（`./src/standalone.tsx`）、`output`（`main/dist`、内容哈希文件名、`uniqueName`）、swc/scss/CSS/asset 规则、`@` → `src` 别名、`optimization`、DefinePlugin（`NODE_ENV` / `API_ENV` / `CONFIG_ENV`）、`CssExtractRspackPlugin`、`ProgressPlugin`、MF 插件、`HtmlRspackPlugin`（`./src/index.html`）、dev server 的 host/端口/HTTPS，以及 `postbuild.js` 的拷贝。
 
-`uniqueName` and `mfName` are independent: the first is the rspack output identifier, the second names the MF container and prefixes CSS Module class names. `devHosts` maps `CONFIG_ENV` to local hostnames; personal overrides come from `LOCAL_DEV_HOSTS` in the app-root `.env`, which is read only outside production. `LOCAL_HOST_PORT` and `LOCAL_MFE_PORT` override the default 8000/3002 ports. During `serve` the factory also consumes host types from `local.<env>:8000/@mf-types.zip` and relaxes TLS verification for the self-signed local certificate; production/CI builds do neither.
+`uniqueName` 与 `mfName` 相互独立：前者是 rspack 产物标识，后者命名 MF 容器并作为 CSS Module 类名前缀。
 
-子应用独立 `serve` 需要连接本地后端时，可额外传 `devServerProxy`：数组形状与 rspack `devServer.proxy` 原生一致（每项含 `context`、`target`、`pathRewrite`、`changeOrigin`、`secure` 等），工厂原样整体写入，不合并也不逐项校验。该字段只在 `serve` 生效，build/CI 配置里不写；宿主集成场景的 proxy 仍由宿主自己维护。
+- **本地域名**：`LOCAL_DEV_HOSTS` 只在非生产构建读取；`LOCAL_HOST_PORT` 与 `LOCAL_MFE_PORT` 覆盖默认 8000 / 3002 端口。`serve` 时会从解析出的宿主读取 `@mf-types.zip` 类型，并放宽对本地自签名证书的 TLS 校验；生产与 CI 构建不做这两件事。
+- **子应用本地联调代理**（子应用独立启动时连接本地后端服务的 dev server 代理规则，区别于宿主集成场景的本地 proxy）：通过 `devServerProxy` 传入，数组形状与 Rspack `devServer.proxy` 原生一致（每项含 `context`、`target`、`pathRewrite`、`changeOrigin`、`secure` 等）。配置按原样整体写入，不合并、不逐项校验；只在 `serve` 生效，不进入生产/CI 构建。宿主集成的 proxy 留在宿主配置里。
+- **共享依赖**：基线包含 `react`、`react-dom`、`react-redux`、`lodash`、`moment`、`echarts/`、`antd/es/`、`@dm/dmui-v4` 与 `styled-components` 5.3.0，全部 `singleton: true`。`shared` 按包深合并，`sharedVersions` 可只改基线最低版本；默认值由 `DEFAULT_SHARED_VERSIONS` 导出。
+- **类型声明**：`dts` 默认 `false`，传 `true` 或配置对象可恢复类型消费。
+- **CSS**：基线为 `chrome >= 48`。在 require 工厂前设置 `process.env.MF_CSS_TARGETS`，可同时改变 `.css` 链、scss 链与 CSS 压缩器。`@rspack/core` 保持 peer（>= 1.7.4）；loader、sass、dotenvx 与 MF 插件由预设提供，应用无需重复安装。
+- **部署占位符**（生产构建写入产物、发布阶段由预设脚本统一替换的约定字面量）：`VERSION_OVERRIDE`、`CONFIG_ENV_OVERRIDE`、`PUBLIC_PATH_OVERRIDE`。生产构建把宿主 remote 固定解析到部署约定的 `remoteEntry` 路径，不读取 `CONFIG_ENV`；只有 dev/serve 构建按 `CONFIG_ENV` 与 `LOCAL_DEV_HOSTS` 推导本地 host。预设把带环境白名单与应用 `package.json` 名称的 `postbuild.js` 拷到产物目录，发布阶段可在该目录执行 `node postbuild.js version=<v> env=<env>`。开发构建写真实值，不进入替换流程。
+- **不在预设内**：`ReactRefreshPlugin`、`RetryChunkLoadPlugin`、`RsdoctorRspackPlugin`、`TsCheckerRspackPlugin`、code-inspector 等诊断/增强插件，以及多入口与 SharedWorker，均属于宿主定制配置。
 
-The CSS baseline is `chrome >= 48`. Set `process.env.MF_CSS_TARGETS` before requiring the factory to change the `.css` chain, scss chain and CSS minimizer together. `@rspack/core` stays a peer (`>=1.7.4`); loaders, sass, dotenvx and the MF plugin are preset dependencies, so apps need not install them.
+## CLI 工具
 
-Production builds write `VERSION_OVERRIDE`-style deployment tokens (`VERSION_OVERRIDE`, `CONFIG_ENV_OVERRIDE`, `PUBLIC_PATH_OVERRIDE`) and always resolve the host remote to `/quote-web/hostRemoteEntry.js` without consulting `CONFIG_ENV`; only serve/dev builds derive a local host from `CONFIG_ENV` and `devHosts`. The preset copies `postbuild.js` into the output directory with the environment whitelist and the app's `package.json` name baked in; the release pipeline can keep invoking `node postbuild.js version=<v> env=<env>` from that directory. Development builds write real values and never enter the replacement step.
+### `gen:cert`
 
-Host-only configuration remains absent: multi-entry, SharedWorker, and diagnostic/enhancement plugins (`ReactRefreshPlugin`, `RetryChunkLoadPlugin`, `RsdoctorRspackPlugin`, `TsCheckerRspackPlugin`, code-inspector). Host integration proxies stay in the host config; the sub-app's only dev-server extension point is `devServerProxy` for local development.
+```bash
+npx mf gen:cert [projectRoot]
+```
 
-## Doctor
+一次性生成本地 HTTPS 证书：读取应用根 `.env` 的 `LOCAL_DEV_HOSTS` 全部域名，为每个域名生成 `certs/<host>.key` 与 `certs/<host>.crt`（RSA 2048、有效期 365 天、SAN 含该域名）。缺少 `LOCAL_DEV_HOSTS` 时明确报错，不读 `.env.example`、不内置域名兜底。生成的证书需浏览器手工信任，`certs/` 应保持在 gitignore 中。`projectRoot` 默认为 `process.cwd()`；各仓库通常在 `package.json` 里挂 `"gen:cert": "mf gen:cert"`。
+
+### `doctor`
 
 ```bash
 npx mf doctor [projectRoot]
 ```
 
-Checks plugin selection, `asyncStartup`, `exposes` keys and paths, `shared`/`externals` conflicts, proxy headers, and the `rewrite-env` release script. With Rspack automatic import rewriting, a bare `antd` shared key is reported; the prefix key `antd/es/` is accepted. `createMFRspackConfig` and a `sharedDependencies` variable are recognised as valid config shapes. Exits 1 on errors. The checks are static text checks over `rspack.config.js`/`ts` and `package.json`.
+对 `rspack.config.js` / `.ts` 与 `package.json` 做静态文本检查：插件选型、`asyncStartup`、`exposes` 的键与路径、`shared`/`externals` 冲突、proxy 头。Rspack 会自动改写 import，裸 `antd` shared 键会被报告，前缀键 `antd/es/` 可接受；`createMFRspackConfig` 与 `sharedDependencies` 变量均被识别为合法配置形态。发现错误时退出码为 1。
 
-## Templates
+## 模板
 
-- `templates/rspack.config.js` — starting Rspack config: declares only `DEV_HOSTS`, `mfName` and `uniqueName`, then calls the sub-app factory. The scaffold replaces the `mfeReplaceMe` placeholder with the new container name.
-- `templates/workflow.yml` — CI template with doctor and post-publish environment verification
-
-## Release
-
-Platform team owns releases. Copy `.env.example` to `.env` and set `NPM_AUTHTOKEN` to an npm access token. Then use `npm run changeset`, `npm run version:packages`, then `npm run release`. `npm run release` loads `.env` into the release process; a token already set in the environment takes precedence. An empty token fails the command immediately. Direct `npm publish` is not supported because it does not load `.env` — use `npm run release` instead. The package is published with `public` access (npmjs does not offer private packages on this account), which also lets the internal mirror (`registry.npmmirror.com`, the default registry in the sub-apps) serve it; internal-only use is a convention, not a registry restriction. Token injection and the release entry are unchanged.
+- `templates/rspack.config.js`：起始 Rspack 配置，只声明 `mfName` 与 `uniqueName` 后调用子应用完整配置工厂；本地域名来自 `.env` 的 `LOCAL_DEV_HOSTS`，脚手架会替换 `mfeReplaceMe` 占位名。
+- `templates/workflow.yml`：CI 模板，包含 doctor 与发布后的环境校验。

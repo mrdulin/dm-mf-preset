@@ -1,10 +1,21 @@
 #!/usr/bin/env node
 const { doctor } = require('./doctor');
+const { generateDevCerts } = require('./gen-cert');
 
 const [command, ...args] = process.argv.slice(2);
 
+if (command === 'gen:cert') {
+  try {
+    generateDevCerts(args[0] || process.cwd());
+  } catch (error) {
+    console.error(`[gen:cert] ${error.message}`);
+    process.exit(1);
+  }
+  process.exit(0);
+}
+
 if (command !== 'doctor') {
-  console.error('Usage: mf doctor [projectRoot]');
+  console.error('Usage: mf doctor [projectRoot] | mf gen:cert [projectRoot]');
   process.exit(2);
 }
 

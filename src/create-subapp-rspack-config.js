@@ -72,22 +72,14 @@ function parseLocalDevHosts(value) {
   return /** @type {Record<string, string>} */ (parsed);
 }
 
-function resolveLocalDevHost(configEnv, devHosts, overrides) {
-  const host = overrides[configEnv] || devHosts[configEnv];
+function resolveLocalDevHost(configEnv, localDevHosts) {
+  const host = localDevHosts[configEnv];
   if (!host) {
     throw new Error(
-      `[local-dev-hosts] CONFIG_ENV="${configEnv}" 没有对应的本地开发域名；可选：${Object.keys(devHosts).join(', ')}`,
+      `[local-dev-hosts] CONFIG_ENV="${configEnv}" 在 LOCAL_DEV_HOSTS 中没有对应的本地开发域名；可选：${Object.keys(localDevHosts).join(', ') || '（空）'}`,
     );
   }
   return host;
-}
-
-function resolveHostRemote(configEnv, { host, hasPersonalHost, hostPort }) {
-  // 有个人域名覆盖时所有本地环境都指向宿主绝对地址；dev 默认环境沿用绝对地址
-  if (hasPersonalHost || configEnv === 'dev') {
-    return `https://${host}:${hostPort}/${HOST_REMOTE_ENTRY}`;
-  }
-  return `/quote-web/${HOST_REMOTE_ENTRY}`;
 }
 
 function resolveLocalHostTypesUrls(host, hostPort) {
@@ -145,9 +137,6 @@ class CopyPostbuildScriptPlugin {
 
 function createSubAppRspackConfig(options) {
   const opts = options || {};
-  if (!opts.devHosts || typeof opts.devHosts !== 'object' || Array.isArray(opts.devHosts)) {
-    throw new Error('[mf-preset] options.devHosts 必须是环境名到域名的映射');
-  }
   if (!opts.uniqueName || typeof opts.uniqueName !== 'string') {
     throw new Error('[mf-preset] options.uniqueName is required');
   }
@@ -178,21 +167,15 @@ function createSubAppRspackConfig(options) {
 
   const configEnv = process.env.CONFIG_ENV || 'dev';
   const localDevHosts = isProduction ? {} : parseLocalDevHosts(process.env.LOCAL_DEV_HOSTS);
-  const hasPersonalHost = Object.prototype.hasOwnProperty.call(localDevHosts, configEnv);
   const localHostPort = resolveLocalPort('LOCAL_HOST_PORT', process.env.LOCAL_HOST_PORT, 8000);
   const localMfePort = resolveLocalPort('LOCAL_MFE_PORT', process.env.LOCAL_MFE_PORT, 3002);
   // 生产构建与 CONFIG_ENV 无关：发布环境由 postbuild 的 env 参数决定，CI 不提供 CONFIG_ENV。
   // 若沿用本地推导，CONFIG_ENV 缺失会回落到 dev，把宿主 remote 写成不可达的本地域名。
-  const localDevHost = isProduction
-    ? undefined
-    : resolveLocalDevHost(configEnv, opts.devHosts, localDevHosts);
+  const localDevHost = isProduction ? undefined : resolveLocalDevHost(configEnv, localDevHosts);
+  // LOCAL_DEV_HOSTS 是唯一来源，所有本地环境的 remote 都指向宿主绝对地址
   const hostRemote = isProduction
     ? `/quote-web/${HOST_REMOTE_ENTRY}`
-    : resolveHostRemote(configEnv, {
-        host: localDevHost,
-        hasPersonalHost,
-        hostPort: localHostPort,
-      });
+    : `https://${localDevHost}:${localHostPort}/${HOST_REMOTE_ENTRY}`;
 
   // 本地 serve 从宿主 local.* 下载类型，地址用自签证书；Node 18 的 fetch 不读浏览器信任的证书。
   if (isServe) {
@@ -353,7 +336,6 @@ module.exports = {
   createRemoteGlobalCssReplacementPlugin,
   parseLocalDevHosts,
   resolveLocalDevHost,
-  resolveHostRemote,
   resolveLocalHostTypesUrls,
   createSubAppRspackConfig,
 };

@@ -1,6 +1,6 @@
 {
   "name": "@d-matrix/mf-preset",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Shared Rspack Module Federation preset, doctor and scaffolding for d-matrix MFEs",
   "main": "src/index.js",
   "types": "index.d.ts",
@@ -17,7 +17,7 @@
     "access": "public"
   },
   "scripts": {
-    "test": "node test/smoke.test.js && node test/subapp-config.test.js",
+    "test": "node test/smoke.test.js && node test/subapp-config.test.js && node test/gen-cert.test.js",
     "changeset": "changeset",
     "version:packages": "changeset version",
     "release": "dotenvx run -f .env -- node scripts/check-token.js && dotenvx run -f .env -- changeset publish"

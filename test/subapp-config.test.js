@@ -11,7 +11,6 @@ const {
   assertConfigEnv,
   parseLocalDevHosts,
   resolveLocalDevHost,
-  resolveHostRemote,
   resolveLocalHostTypesUrls,
   shouldIgnoreRemoteGlobalCss,
   createSubAppRspackConfig,
@@ -57,23 +56,11 @@ assert.deepStrictEqual(parseLocalDevHosts('{"qa":"zhangsan.qa.test"}'), { qa: 'z
 assert.throws(() => parseLocalDevHosts('{bad json'), /不是合法 JSON/);
 assert.throws(() => parseLocalDevHosts('{"qa":"https://zhangsan.qa.test"}'), /纯 hostname/);
 
-const devHosts = { dev: 'local.dev.test', qa: 'local.qa.test' };
-assert.strictEqual(resolveLocalDevHost('qa', devHosts, {}), 'local.qa.test');
-assert.strictEqual(resolveLocalDevHost('qa', devHosts, { qa: 'mine.qa.test' }), 'mine.qa.test');
-assert.throws(() => resolveLocalDevHost('uat', devHosts, {}), /没有对应的本地开发域名/);
+const localDevHosts = { dev: 'local.dev.test', qa: 'local.qa.test' };
+assert.strictEqual(resolveLocalDevHost('qa', localDevHosts), 'local.qa.test');
+assert.throws(() => resolveLocalDevHost('uat', localDevHosts), /LOCAL_DEV_HOSTS/);
 
-assert.strictEqual(
-  resolveHostRemote('dev', { host: 'local.dev.test', hasPersonalHost: false, hostPort: 8000 }),
-  'https://local.dev.test:8000/hostRemoteEntry.js',
-);
-assert.strictEqual(
-  resolveHostRemote('qa', { host: 'mine.qa.test', hasPersonalHost: true, hostPort: 8000 }),
-  'https://mine.qa.test:8000/hostRemoteEntry.js',
-);
-assert.strictEqual(
-  resolveHostRemote('qa', { host: 'local.qa.test', hasPersonalHost: false, hostPort: 8000 }),
-  '/quote-web/hostRemoteEntry.js',
-);
+// 唯一来源下所有环境的 remote 统一走绝对地址（见下方工厂契约测试对 remotes 的断言）
 assert.deepStrictEqual(resolveLocalHostTypesUrls('local.dev.test', 8000), {
   zip: 'https://local.dev.test:8000/@mf-types.zip',
   api: 'https://local.dev.test:8000/@mf-types.d.ts',
@@ -86,14 +73,13 @@ fs.writeFileSync(
   path.join(unitRoot, 'package.json'),
   JSON.stringify({ name: 'unit-subapp', version: '1.0.0' }),
 );
-fs.writeFileSync(path.join(unitRoot, '.env'), 'CONFIG_ENV=qa\nLOCAL_MFE_PORT=3111\n');
+fs.writeFileSync(path.join(unitRoot, '.env'), 'CONFIG_ENV=qa\nLOCAL_MFE_PORT=3111\nLOCAL_DEV_HOSTS={"dev":"local.dev.test","qa":"local.qa.test"}\n');
 // serve 分支会读取应用根目录下的自签证书，夹具里放占位文件即可
 fs.mkdirSync(path.join(unitRoot, 'certs'));
 fs.writeFileSync(path.join(unitRoot, 'certs', 'local.qa.test.key'), 'fake-key');
 fs.writeFileSync(path.join(unitRoot, 'certs', 'local.qa.test.crt'), 'fake-cert');
 
 const identity = {
-  devHosts,
   uniqueName: 'mfeUnitUnique',
   mfName: 'mfeUnit',
 };
@@ -231,7 +217,6 @@ const fixture = cliSeam.createFixtureApp(
     'rspack.config.js': [
       "const { createSubAppRspackConfig } = require('@d-matrix/mf-preset');",
       'module.exports = createSubAppRspackConfig({',
-      '  devHosts: { dev: "local.dev.test", qa: "local.qa.test" },',
       '  uniqueName: "fixtureSubAppUnique",',
       '  mfName: "fixtureSubApp",',
       '  buildMode: process.env.MF_BUILD_MODE,',
