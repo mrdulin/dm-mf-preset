@@ -152,12 +152,25 @@ try {
   const mfPlugin = serveConfig.plugins.find((plugin) => plugin.constructor.name.includes('ModuleFederation'));
   assert.ok(mfPlugin, '工厂应注册 ModuleFederationPlugin');
   assert.deepStrictEqual(mfPlugin._options.exposes, {}, 'standalone 模式不应暴露自身模块');
+
+  // remote + serve 才把 lazy compilation 的 active-module 请求指向子应用自己的绝对 origin
+  assert.ok(
+    !Object.prototype.hasOwnProperty.call(serveConfig, 'lazyCompilation'),
+    'standalone serve 不应写 lazyCompilation',
+  );
+  const remoteServeConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, buildMode: BUILD_MODES.REMOTE }));
+  assert.deepStrictEqual(remoteServeConfig.lazyCompilation, {
+    entries: false,
+    imports: true,
+    serverUrl: 'https://local.qa.test:3111',
+  });
   process.argv.splice(process.argv.indexOf('serve'), 1);
 
   // build/CI 不写 proxy：dev-server 字段只在 serve 有意义；
   // 用键存在性断言而非值断言，才能区分「未写该键」与「写了值为 undefined 的键」
   const buildConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, buildMode: BUILD_MODES.REMOTE, devServerProxy }));
   assert.ok(!Object.prototype.hasOwnProperty.call(buildConfig.devServer, 'proxy'));
+  assert.ok(!Object.prototype.hasOwnProperty.call(buildConfig, 'lazyCompilation'));
   assert.strictEqual(buildConfig.entry, './src/export-app.tsx');
   assert.ok(!buildConfig.plugins.some((plugin) => plugin.constructor.name === 'HtmlRspackPlugin'));
   assert.ok(buildConfig.plugins.some((plugin) => plugin.constructor.name === 'NormalModuleReplacementPlugin'));

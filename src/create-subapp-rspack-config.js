@@ -324,6 +324,17 @@ function createSubAppRspackConfig(options) {
     },
   };
 
+  // 宿主不再同域代理 remote 产物；remote + serve 时让 lazy compilation 客户端把
+  // active-module 请求发到子应用自己的绝对 origin。middleware 仍监听默认路径，
+  // standalone 与 build 不写这个配置。
+  if (isServe && isRemoteBuild) {
+    config.lazyCompilation = {
+      entries: false,
+      imports: true,
+      serverUrl: `https://${localDevHost}:${localMfePort}`,
+    };
+  }
+
   return config;
 }
 
