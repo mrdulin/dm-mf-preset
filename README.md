@@ -61,7 +61,7 @@ module.exports = createMFRspackConfig({
 - **本地域名**：`LOCAL_DEV_HOSTS` 只在非生产构建读取；`LOCAL_HOST_PORT` 与 `LOCAL_MFE_PORT` 覆盖默认 8000 / 3002 端口。`serve` 时会从解析出的宿主读取 `@mf-types.zip` 类型，并放宽对本地自签名证书的 TLS 校验；生产与 CI 构建不做这两件事。
 - **子应用本地联调代理**（子应用独立启动时连接本地后端服务的 dev server 代理规则，区别于宿主集成场景的本地 proxy）：通过 `devServerProxy` 传入，数组形状与 Rspack `devServer.proxy` 原生一致（每项含 `context`、`target`、`pathRewrite`、`changeOrigin`、`secure` 等）。配置按原样整体写入，不合并、不逐项校验；只在 `serve` 生效，不进入生产/CI 构建。宿主集成的 proxy 留在宿主配置里。
 - **共享依赖**：基线包含 `react`、`react-dom`、`react-redux`、`lodash`、`moment`、`echarts/`、`antd/es/`、`@dm/dmui-v4` 与 `styled-components` 5.3.0，全部 `singleton: true`。`shared` 按包深合并，`sharedVersions` 可只改基线最低版本；默认值由 `DEFAULT_SHARED_VERSIONS` 导出。
-- **类型声明**：`dts` 默认 `false`，传 `true` 或配置对象可恢复类型消费。
+- **类型声明**：子应用只暴露 `./export-app`，不生成自身类型（`generateTypes: false`）；宿主不消费子应用类型。`serve` 时仍从宿主拉取 `@mf-types.zip`，供本地类型检查使用；CI/部署构建不拉取。底层 `createMFRspackConfig` 的 `dts` 默认 `false`，需要生成类型的调用方显式传 `true` 或配置对象。
 - **CSS**：基线为 `chrome >= 48`。在 require 工厂前设置 `process.env.MF_CSS_TARGETS`，可同时改变 `.css` 链、scss 链与 CSS 压缩器。`@rspack/core` 保持 peer（>= 1.7.4）；loader、sass、dotenvx 与 MF 插件由预设提供，应用无需重复安装。
 - **部署占位符**（生产构建写入产物、发布阶段由预设脚本统一替换的约定字面量）：`VERSION_OVERRIDE`、`CONFIG_ENV_OVERRIDE`、`PUBLIC_PATH_OVERRIDE`。生产构建把宿主 remote 固定解析到部署约定的 `remoteEntry` 路径，不读取 `CONFIG_ENV`；只有 dev/serve 构建按 `CONFIG_ENV` 与 `LOCAL_DEV_HOSTS` 推导本地 host。预设把带环境白名单与应用 `package.json` 名称的 `postbuild.js` 拷到产物目录，发布阶段可在该目录执行 `node postbuild.js version=<v> env=<env>`。开发构建写真实值，不进入替换流程。
 - **不在预设内**：`ReactRefreshPlugin`、`RetryChunkLoadPlugin`、`RsdoctorRspackPlugin`、`TsCheckerRspackPlugin`、code-inspector 等诊断/增强插件，以及多入口与 SharedWorker，均属于宿主定制配置。

@@ -1,5 +1,17 @@
 # @d-matrix/mf-preset
 
+## 0.7.2
+
+### Patch Changes
+
+- `createSubAppRspackConfig` 显式关闭 `dts.generateTypes`：子应用只有 `./export-app` 一个 expose，宿主不消费子应用类型，生成过程只会拖慢构建。`serve` 从宿主拉取 `@mf-types.zip` 的 `consumeTypes` 保持不变。
+
+## 0.7.1
+
+### Minor Changes
+
+- `createSubAppRspackConfig` 在 `remote + serve` 时按子应用自身的 `LOCAL_DEV_HOSTS` / `LOCAL_MFE_PORT` 生成绝对 `lazyCompilation.serverUrl`，使宿主跨源直连加载时 active-module 请求命中子应用 dev server；standalone 与 build 不受影响。
+
 ## 0.7.0
 
 ### Major Changes

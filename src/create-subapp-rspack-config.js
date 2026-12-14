@@ -185,8 +185,10 @@ function createSubAppRspackConfig(options) {
   const htmlVersion = isProduction ? 'VERSION_OVERRIDE' : '0.1.0';
   const htmlConfigEnv = isProduction ? 'CONFIG_ENV_OVERRIDE' : process.env.CONFIG_ENV || 'dev';
   const appName = readAppName(cwd);
+  // 子应用只暴露 export-app，宿主用手写通配声明解析，不消费子应用自身类型；
+  // generateTypes 必须显式为 false——省略该键会被 MF 插件按默认值重新开启。
   const hostTypesDts = {
-    generateTypes: true,
+    generateTypes: false,
     ...(isServe
       ? {
           consumeTypes: {

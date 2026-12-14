@@ -45,6 +45,22 @@ function findPlugin(config, className) {
   return (config.plugins || []).find((plugin) => plugin && plugin.__class === className);
 }
 
+function findMfPlugin(config) {
+  return (config.plugins || []).find(
+    (plugin) => plugin && plugin.constructor.name.includes('ModuleFederation'),
+  );
+}
+
+function findMfDts(config) {
+  const plugin = findMfPlugin(config);
+  return plugin && plugin._options && plugin._options.dts;
+}
+
+function getConsumedTypeAlias(config, remoteName) {
+  const remoteTypes = findMfDts(config).consumeTypes.remoteTypeUrls[remoteName];
+  return remoteTypes && remoteTypes.alias;
+}
+
 // --- 身份参数解析：通用逻辑随 preset 一起发布，应用不再自持这些函数 ---
 
 assert.ok(CONFIG_ENVS.includes('dev') && CONFIG_ENVS.includes('prod'));
@@ -124,6 +140,7 @@ try {
   assert.strictEqual(devConfig.devServer.client.overlay.runtimeErrors(), false);
   assert.strictEqual(devConfig.devServer.client.overlay.errors, false);
   assert.strictEqual(devConfig.devServer.client.overlay.warnings, false);
+  assert.strictEqual(findMfDts(devConfig).generateTypes, false, '子应用不应生成自身类型');
 
   // 每类文件只命中一条规则：工厂不重复注入同类规则
   assert.strictEqual(countMatchingRules(devConfig.module.rules, 'app.css'), 1);
@@ -149,9 +166,15 @@ try {
   const serveConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, buildMode: BUILD_MODES.STANDALONE, devServerProxy }));
   assert.strictEqual(process.env.NODE_TLS_REJECT_UNAUTHORIZED, '0');
   assert.strictEqual(serveConfig.devServer.proxy, devServerProxy, 'proxy 数组应原样透传');
-  const mfPlugin = serveConfig.plugins.find((plugin) => plugin.constructor.name.includes('ModuleFederation'));
+  const mfPlugin = findMfPlugin(serveConfig);
   assert.ok(mfPlugin, '工厂应注册 ModuleFederationPlugin');
   assert.deepStrictEqual(mfPlugin._options.exposes, {}, 'standalone 模式不应暴露自身模块');
+  assert.strictEqual(findMfDts(serveConfig).generateTypes, false, 'serve 也不应生成自身类型');
+  assert.strictEqual(
+    getConsumedTypeAlias(serveConfig, 'dmWebFederation'),
+    'dmWebHost',
+    'serve 仍应拉取宿主类型',
+  );
 
   // remote + serve 才把 lazy compilation 的 active-module 请求指向子应用自己的绝对 origin
   assert.ok(
@@ -175,6 +198,7 @@ try {
   assert.ok(!buildConfig.plugins.some((plugin) => plugin.constructor.name === 'HtmlRspackPlugin'));
   assert.ok(buildConfig.plugins.some((plugin) => plugin.constructor.name === 'NormalModuleReplacementPlugin'));
   assert.ok(!buildConfig.plugins.some((plugin) => plugin.constructor.name === 'IgnorePlugin'));
+  assert.strictEqual(findMfDts(buildConfig).generateTypes, false, 'remote build 不应生成自身类型');
 
   // 生产态只写占位符，绝不写真实环境值；CI 不读 .env / 证书
   // 复现线上发布：CI 不提供 CONFIG_ENV，生产构建不得因此回落到本地 dev remote
@@ -183,7 +207,7 @@ try {
   // 生产构建即使传了 proxy 也不写：CI 产物里不应残留任何本地联调配置
   const prodConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, buildMode: BUILD_MODES.REMOTE, devServerProxy }));
   assert.strictEqual(prodConfig.output.publicPath, 'PUBLIC_PATH_OVERRIDE/');
-  const prodMfPlugin = prodConfig.plugins.find((plugin) => plugin.constructor.name.includes('ModuleFederation'));
+  const prodMfPlugin = findMfPlugin(prodConfig);
   assert.strictEqual(
     prodMfPlugin._options.remotes.dmWebHost,
     'dmWebFederation@/quote-web/hostRemoteEntry.js',
@@ -195,6 +219,7 @@ try {
   assert.deepStrictEqual(nodeEnvDefine._args[0], { 'process.env.NODE_ENV': '"production"' });
   assert.ok(!prodConfig.plugins.some((plugin) => plugin.constructor.name === 'HtmlRspackPlugin'));
   assert.deepStrictEqual(prodMfPlugin._options.exposes, { './export-app': './src/export-app.tsx' });
+  assert.strictEqual(findMfDts(prodConfig).generateTypes, false, '生产构建不应生成自身类型');
   for (const resource of [
     '@dm/dmui-v4/dist/dmui-v4.css',
     'antd/dist/antd.css',
