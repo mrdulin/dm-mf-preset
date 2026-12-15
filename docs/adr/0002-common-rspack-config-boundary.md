@@ -15,6 +15,10 @@ status: superseded by ADR-0006 (子应用路径)
 
 基础配置还纳入 `devtool`（dev 为 `eval-source-map`）、`cache`、`experiments.cache`、`stats`、`ignoreWarnings`。这会改变子应用 dev 环境默认的 sourcemap 行为，此变更已被接受。
 
-静态 CSS 链与 CSS 压缩的兼容目标都由基础配置给出默认值 `chrome >= 48`（子应用基线，宿主的 49 会改变现网产出）。目标值写在 `rules` / `minimizer` 数组里，`extends` 无法只改数组中的某个值，因此覆盖入口是一个环境变量：应用在自己的 `rspack.config.js` 顶部改写 `process.env.MF_CSS_TARGETS`（CLI 先执行应用配置、再加载被继承的基础配置）。此前的「minimizer 目标固定、不提供覆盖入口」已被这个统一开关取代。
+静态 CSS 链与 CSS 压缩的兼容目标都由基础配置给出默认值 `chrome >= 48`（子应用基线，宿主的 49 会改变现网产出）。当时的目标值写在 `rules` / `minimizer` 数组里，`extends` 无法只改数组中的某个值，因此当时的覆盖入口是一个环境变量：应用在自己的 `rspack.config.js` 顶部改写 `process.env.MF_CSS_TARGETS`（CLI 先执行应用配置、再加载被继承的基础配置）。此前的「minimizer 目标固定、不提供覆盖入口」曾被这个统一开关取代；该覆盖入口已于 2026-12-15 移除，见下方修订。
 
 宿主独有的增强/诊断插件（`ReactRefreshPlugin`、`RetryChunkLoadPlugin`、`RsdoctorRspackPlugin`、`TsCheckerRspackPlugin`、`codeInspectorPlugin`）一律不进基础配置。尤其 `ReactRefreshPlugin` 与 swc 的 `react.refresh`/`runtime` 成对生效，单独下沉只会得到无效配置。
+
+## 修订（2026-12-15）
+
+上文的环境变量覆盖入口已移除：`.css` 链、scss 链与 CSS 压缩器共用 `rspack-base-config.js` 导出的 `CSS_TARGETS = 'chrome >= 48'` 单一常量，不再提供 `MF_CSS_TARGETS` 覆盖。五个仓库均无调用方设置该变量，移除不改变现有产物；保留该入口会让两条链各自读进程环境，且基础配置的读取早于 `dotenvx.config`，存在目标漂移风险。上文表述仅作历史记录。

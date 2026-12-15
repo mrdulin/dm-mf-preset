@@ -159,14 +159,18 @@ function createSubAppRspackConfig(options) {
 
   // dotenvx 必须早于所有 CONFIG_ENV 派生值；生产构建由发布脚本注入环境，不读本地 .env。
   // quiet 抑制 dotenvx 默认的注入摘要；缺失 .env 等错误仍会输出。
+  const envPath = path.resolve(cwd, '.env');
   if (!isProduction) {
-    dotenvx.config({ path: path.resolve(cwd, '.env'), quiet: true });
+    dotenvx.config({ path: envPath, quiet: true });
     assertConfigEnv('CONFIG_ENV', process.env.CONFIG_ENV);
     assertConfigEnv('API_ENV', process.env.API_ENV);
   }
 
   const configEnv = process.env.CONFIG_ENV || 'dev';
-  const localDevHosts = isProduction ? {} : parseLocalDevHosts(process.env.LOCAL_DEV_HOSTS);
+  // 与 gen:cert / sync:cert / doctor 一致：域名只认应用根 .env，不受 shell 同名变量影响。
+  const localDevHosts = isProduction
+    ? {}
+    : parseLocalDevHosts(dotenvx.parse(fs.readFileSync(envPath, 'utf8'), { processEnv: {} }).LOCAL_DEV_HOSTS);
   const localHostPort = resolveLocalPort('LOCAL_HOST_PORT', process.env.LOCAL_HOST_PORT, 8000);
   const localMfePort = resolveLocalPort('LOCAL_MFE_PORT', process.env.LOCAL_MFE_PORT, 3002);
   // 生产构建与 CONFIG_ENV 无关：发布环境由 postbuild 的 env 参数决定，CI 不提供 CONFIG_ENV。
@@ -177,11 +181,8 @@ function createSubAppRspackConfig(options) {
     ? `/quote-web/${HOST_REMOTE_ENTRY}`
     : `https://${localDevHost}:${localHostPort}/${HOST_REMOTE_ENTRY}`;
 
-  // 本地 serve 从宿主 local.* 下载类型，地址用自签证书；Node 18 的 fetch 不读浏览器信任的证书。
-  if (isServe) {
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-  }
-
+  // 本地 serve 从宿主 local.* 下载类型，地址用自签证书。
+  // 放行自签证书由调用方的 dev script 显式设置，工厂不改写进程环境。
   const htmlVersion = isProduction ? 'VERSION_OVERRIDE' : '0.1.0';
   const htmlConfigEnv = isProduction ? 'CONFIG_ENV_OVERRIDE' : process.env.CONFIG_ENV || 'dev';
   const appName = readAppName(cwd);
@@ -259,7 +260,7 @@ function createSubAppRspackConfig(options) {
             : { localIdentName: `${opts.mfName}-[path][name]__[local]` },
         },
       },
-      { loader: 'builtin:lightningcss-loader', options: { targets: process.env.MF_CSS_TARGETS || 'chrome >= 48' } },
+      { loader: 'builtin:lightningcss-loader', options: { targets: createBaseRspackConfig.CSS_TARGETS } },
       {
         loader: 'sass-loader',
         options: {

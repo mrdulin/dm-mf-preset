@@ -22,14 +22,13 @@ const cssLoaderPath = require.resolve('css-loader');
 const postcssLoaderPath = require.resolve('postcss-loader');
 const sassLoaderPath = require.resolve('sass-loader');
 
+// CSS 兼容目标取子应用基线 chrome 48，而不是宿主的 chrome 49：宿主的写法会改变现有子应用的
+// CSS 产出（见 ADR 0002）。静态链、scss 链与压缩器共用这一个常量，不再提供环境变量覆盖入口。
+const CSS_TARGETS = 'chrome >= 48';
+
 module.exports = function createBaseRspackConfig() {
   const isProduction = process.env.NODE_ENV === 'production';
-  // CSS 兼容目标取子应用基线 chrome 48，而不是宿主的 chrome 49：宿主的写法会改变现有子应用的
-  // CSS 产出（见 ADR 0002），骨架只保留两边都验证过的下限。
-  // 静态链与 minimizer 共用一个值，避免链上放行、压缩时又降级回更旧目标。
-  // 该值写在 rules / minimizer 数组里，配置对象改不动其中的 targets，只能在调用工厂前改写
-  // process.env.MF_CSS_TARGETS 覆盖；工厂生成的 scss 链读取同一个值。
-  const cssTargets = process.env.MF_CSS_TARGETS || 'chrome >= 48';
+  const cssTargets = CSS_TARGETS;
 
   return {
     mode: isProduction ? 'production' : 'development',
@@ -167,3 +166,5 @@ module.exports = function createBaseRspackConfig() {
     ],
   };
 };
+
+module.exports.CSS_TARGETS = CSS_TARGETS;

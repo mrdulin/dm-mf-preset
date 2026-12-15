@@ -22,6 +22,10 @@ status: superseded by ADR-0011
 
 - `rspack.base.js` 删除；`@d-matrix/mf-preset/rspack.base` 不再是可用入口。锁 0.3.x 的宿主与 fund-position 不受影响，模板与新工厂同步改写。
 - `uniqueName` 与 `mfName` 是两个独立参数，当前取值相等但用途不同：前者是 rspack 产物唯一名，后者是 MF 容器名与 CSS Module 类名前缀。
-- 工厂仅在 `NODE_ENV != production` 读取应用根 `.env`；仅在 `serve` 时设置 `NODE_TLS_REJECT_UNAUTHORIZED=0` 并从宿主拉取类型，构建与 CI 不读证书、不拉类型。
+- 工厂仅在 `NODE_ENV != production` 读取应用根 `.env`；当时在 `serve` 时由工厂设置 `NODE_TLS_REJECT_UNAUTHORIZED=0` 并从宿主拉取类型（自 2026-12-15 起改由调用方脚本设置，见下方修订），构建与 CI 不读证书、不拉类型。
 - 发布期占位符 `VERSION_OVERRIDE` / `CONFIG_ENV_OVERRIDE` / `PUBLIC_PATH_OVERRIDE` 只在生产构建写入产物，`previewFolderName` 默认取应用根 `package.json` 的 `name`；复制脚本时把 `CONFIG_ENVS` 与默认值烘焙进脚本，脚本本身仍是发布流水线可直接执行的普通 JS。
 - 旧工单 `.scratch/shared-rspack-preset/spec.md` 标记为 superseded；解析函数测试迁到 preset，应用侧只保留身份参数与工厂调用形态的薄测试。
+
+## 修订（2026-12-15）
+
+`NODE_TLS_REJECT_UNAUTHORIZED=0` 不再由工厂在 `serve` 时写入进程环境，改由子应用的 `dev` / `dev:remote` 脚本显式设置，脚手架模板同步；工厂仍按原契约在 `serve` 拉取宿主类型，`NODE_ENV != production` 读取应用根 `.env` 的行为不变。原因是该写入是进程级且不可逆，会连带放行同进程内无关 HTTPS 请求；MF 类型下载插件没有可传入 agent / CA 的配置面，无法在工厂内收窄作用域。

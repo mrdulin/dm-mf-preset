@@ -135,6 +135,22 @@ try {
   assert.strictEqual(devConfig.resolve.alias['react/jsx-runtime'], 'react/jsx-runtime.js');
   assert.strictEqual(devConfig.devServer.port, 3111);
   assert.strictEqual(devConfig.devServer.host, 'local.qa.test');
+
+  // 回归：LOCAL_DEV_HOSTS 与证书工具链共用唯一来源，shell 同名变量不得覆盖应用根 .env
+  const shellHostsBefore = process.env.LOCAL_DEV_HOSTS;
+  process.env.LOCAL_DEV_HOSTS = '{"dev":"local.shell.test","qa":"local.shell.test"}';
+  try {
+    const fileWinsConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, buildMode: BUILD_MODES.STANDALONE }));
+    assert.strictEqual(
+      fileWinsConfig.devServer.host,
+      'local.qa.test',
+      'LOCAL_DEV_HOSTS 应以应用根 .env 为准，不受 shell 环境影响',
+    );
+  } finally {
+    if (shellHostsBefore === undefined) delete process.env.LOCAL_DEV_HOSTS;
+    else process.env.LOCAL_DEV_HOSTS = shellHostsBefore;
+  }
+
   assert.strictEqual(devConfig.devServer.historyApiFallback, true);
   assert.strictEqual(devConfig.devServer.client.overlay.runtimeErrors() instanceof Boolean, false);
   assert.strictEqual(devConfig.devServer.client.overlay.runtimeErrors(), false);
@@ -151,20 +167,41 @@ try {
     3,
   );
 
+  // CSS 目标固定为基线：不再提供环境变量覆盖入口，三条链必须共用同一取值
+  const cssTargetBefore = process.env.MF_CSS_TARGETS;
+  process.env.MF_CSS_TARGETS = 'chrome >= 60';
+  try {
+    const targetConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, buildMode: BUILD_MODES.STANDALONE }));
+    const lightningTargets = (filename) => {
+      const rule = targetConfig.module.rules.find((candidate) => ruleMatches(candidate, filename));
+      const loader = rule.use.find((item) => item && item.loader === 'builtin:lightningcss-loader');
+      return loader.options.targets;
+    };
+    assert.strictEqual(lightningTargets('app.css'), 'chrome >= 48', '静态 CSS 链应固定基线');
+    assert.strictEqual(lightningTargets('app.scss'), 'chrome >= 48', 'scss 链应固定基线');
+    const cssMinimizer = targetConfig.optimization.minimizer[1];
+    const minimizerArg = cssMinimizer.options || cssMinimizer._args[0];
+    assert.strictEqual(minimizerArg.minimizerOptions.targets, 'chrome >= 48', 'CSS 压缩器应固定基线');
+  } finally {
+    if (cssTargetBefore === undefined) delete process.env.MF_CSS_TARGETS;
+    else process.env.MF_CSS_TARGETS = cssTargetBefore;
+  }
+
   const nodeEnvPlugin = findPlugin(
     { plugins: devConfig.plugins.map((plugin) => ({ __class: plugin.constructor.name, options: plugin._args && plugin._args[0] })) },
     'DefinePlugin',
   );
   assert.ok(nodeEnvPlugin, '工厂应注册 DefinePlugin');
 
-  // serve 才拉宿主类型与放行自签证书；两份配置共享同一份 hostRemote 推导
+  // serve 才拉宿主类型；放行自签证书由调用方脚本设置，工厂不得改写进程环境
   // 子应用本地联调代理按 rspack 原生形状原样透传，工厂不拷贝、不改写数组项
   const devServerProxy = [
     { context: ['/api'], target: 'http://127.0.0.1:8080', changeOrigin: true, secure: false },
   ];
   process.argv.push('serve');
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '1';
   const serveConfig = withCwd(unitRoot, () => createSubAppRspackConfig({ ...identity, buildMode: BUILD_MODES.STANDALONE, devServerProxy }));
-  assert.strictEqual(process.env.NODE_TLS_REJECT_UNAUTHORIZED, '0');
+  assert.strictEqual(process.env.NODE_TLS_REJECT_UNAUTHORIZED, '1', '工厂不应改写进程的 TLS 校验开关');
   assert.strictEqual(serveConfig.devServer.proxy, devServerProxy, 'proxy 数组应原样透传');
   const mfPlugin = findMfPlugin(serveConfig);
   assert.ok(mfPlugin, '工厂应注册 ModuleFederationPlugin');
