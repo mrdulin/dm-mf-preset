@@ -91,6 +91,10 @@ assert.deepStrictEqual(Object.keys(DEFAULT_SHARED_VERSIONS), [
   '@d-matrix/icons-react',
   'styled-components',
 ]);
+// 基线本身直接以 ^ 范围字面量声明，不再由生成函数补前缀
+assert.strictEqual(DEFAULT_SHARED_VERSIONS.react, '^16.14.0');
+assert.strictEqual(DEFAULT_SHARED_VERSIONS['echarts/'], '^5.4.1');
+assert.strictEqual(DEFAULT_SHARED_VERSIONS['styled-components'], '^5.3.0');
 for (const name of Object.keys(shared)) {
   assert.strictEqual(shared[name].singleton, true, `${name} should be singleton`);
 }
@@ -107,21 +111,29 @@ assert.strictEqual(pluginOptions({ dts: dtsOptions }).dts, dtsOptions);
 assert.strictEqual(pluginOptions({ dts: true }).dts, true);
 assert.strictEqual(pluginOptions({ dts: 'yes' }).dts, false);
 
+// 覆盖值原样使用：调用方写 ^ 就是 ^，写精确版本就是精确版本，不再自动补前缀
 const overridden = createMFRspackConfig({
   name: 'demo',
   shared: { lodash: { singleton: true } },
-  sharedVersions: { 'echarts/': '5.5.0' },
+  sharedVersions: { 'echarts/': '^5.5.0', moment: '2.30.0' },
 });
 const mergedShared = overridden.plugins[0].options.shared;
 assert.strictEqual(mergedShared.lodash.requiredVersion, '^4.17.21');
 assert.strictEqual(mergedShared.lodash.singleton, true);
 assert.strictEqual(mergedShared['echarts/'].requiredVersion, '^5.5.0');
-// 调用方显式传入的 semver 范围原样保留，不再叠加 ^
+assert.strictEqual(mergedShared.moment.requiredVersion, '2.30.0');
+// 其他 semver 范围同样原样保留
 const ranged = createMFRspackConfig({
   name: 'demo',
-  sharedVersions: { lodash: '>=4.0.0' },
+  sharedVersions: {
+    lodash: '>=4.0.0',
+    react: '1.0.0 || 2.0.0',
+    'react-dom': '2.29.4 - 2.30.0',
+  },
 }).plugins[0].options.shared;
 assert.strictEqual(ranged.lodash.requiredVersion, '>=4.0.0');
+assert.strictEqual(ranged.react.requiredVersion, '1.0.0 || 2.0.0');
+assert.strictEqual(ranged['react-dom'].requiredVersion, '2.29.4 - 2.30.0');
 
 const findings = doctor(root);
 const errors = findings.filter((finding) => finding.level === 'error');
