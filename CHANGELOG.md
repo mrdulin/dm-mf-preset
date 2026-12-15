@@ -1,5 +1,11 @@
 # @d-matrix/mf-preset
 
+## 0.9.1
+
+### Patch Changes
+
+- 共享依赖基线的 `requiredVersion` 直接以 `^` 范围字面量声明；移除 `toCompatibleRange`，`sharedVersions` 覆盖值改为原样使用。
+
 ## 0.9.0
 
 ### Minor Changes
