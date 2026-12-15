@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { DEFAULT_SHARED } = require('./create-mf-rspack-config');
+const { readSharedCertBytes, findCertDrift } = require('./shared-certs');
 
 const RULE_DEFS = {
   'CONFIG-PLUGIN': {
@@ -15,6 +16,7 @@ const RULE_DEFS = {
   'SHARED-TRANSFORM-IMPORT': { level: 'warning', message: '自动 import 改写时裸键 shared 会失效，需使用前缀键（如 antd/es/）' },
   'DEV-SERVER-PROXY': { level: 'warning', message: '线上 host 经 MF DevTools 代理需要 CORS/allowedHosts' },
   'POSTBUILD-ENV': { level: 'warning', message: '发布需显式传 env=<env>，并验证 HTML 与 bundle 环境字面量' },
+  'CERT-SHARED-DRIFT': { level: 'error', message: '应用证书与共享证书不一致：缺失、多余或内容不同都需重新分发' },
 };
 
 const PRESET_SHARED_BLOCK = Object.keys(DEFAULT_SHARED)
@@ -126,10 +128,38 @@ function readPackageHierarchy(projectRoot) {
   return merged;
 }
 
-function doctor(root) {
+function checkSharedCerts({ envFile, fromDir, toDirs }, push) {
+  let shared;
+  try {
+    shared = readSharedCertBytes(envFile, fromDir, 'doctor');
+  } catch (error) {
+    push('CERT-SHARED-DRIFT', `${error.message}（需检查共享配置或重新生成共享证书）`);
+    return;
+  }
+  const { files, sourceBytes } = shared;
+
+  for (const toDir of toDirs) {
+    const appRoot = path.resolve(toDir);
+    const target = path.join(appRoot, 'certs');
+    const { extra, problems } = findCertDrift(target, files, sourceBytes);
+    if (extra.length > 0) {
+      push('CERT-SHARED-DRIFT', `${appRoot}: 多余证书 ${extra.join(', ')}`);
+    }
+    if (problems.length > 0) push('CERT-SHARED-DRIFT', `${appRoot}: ${problems.join('; ')}`);
+  }
+}
+
+function doctor(root, options = {}) {
   const projectRoot = path.resolve(root || process.cwd());
   const findings = [];
   const push = (rule, detail) => findings.push(Object.assign({ rule, detail }, RULE_DEFS[rule]));
+
+  if (options.envFile && options.fromDir) {
+    const toDirs = options.toDirs && options.toDirs.length > 0
+      ? options.toDirs
+      : [projectRoot];
+    checkSharedCerts({ envFile: options.envFile, fromDir: options.fromDir, toDirs }, push);
+  }
 
   let pkg;
   try {

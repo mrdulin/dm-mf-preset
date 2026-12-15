@@ -22,3 +22,7 @@ status: accepted
 - 未配 `.env` 或 `LOCAL_DEV_HOSTS` 的仓库在非生产启动时会明确报错，不再静默使用团队默认域名；这是有意的 breaking change，需在升级说明中要求手工补 `.env`。
 - 生产构建（`NODE_ENV=production`）仍不读 `.env`、不解析该变量，发布行为不变。
 - ADR 0006 中「三个身份参数」的表述被本 ADR 取代；`rspack.base` 退出子应用路径等其余结论仍有效。
+
+## 修订（2026-12-14）
+
+`LOCAL_DEV_HOSTS` 仍是 dev serve host 与 remote URL 的唯一来源；证书文件名的域名改由仓库外共享 `.env` 的同名键推导，见 ADR 0013。

@@ -24,16 +24,16 @@ module.exports = createSubAppRspackConfig({
 });
 ```
 
-**应用身份参数**（必须由子应用自己声明的取值）是 rspack 唯一名 `uniqueName` 与联邦容器名 `mfName`。本地开发域名不属于身份参数，它来自**本地域名唯一来源**：应用根 `.env` 中的 `LOCAL_DEV_HOSTS`（JSON，按 `CONFIG_ENV` 取 host）。
+**应用身份参数**（必须由子应用自己声明的取值）是 rspack 唯一名 `uniqueName` 与联邦容器名 `mfName`。本地开发域名不属于身份参数，它来自**本地域名唯一来源**：应用根 `.env` 中的 `LOCAL_DEV_HOSTS`（JSON，按 `CONFIG_ENV` 取 host），决定 dev serve host 与 remote URL。
 
 ```dotenv
 CONFIG_ENV=dev
 LOCAL_DEV_HOSTS='{"dev":"local.dev.example.com","qa":"local.qa.example.com","uat":"local.uat.example.com","prod":"local.example.com"}'
 ```
 
-该来源是 dev serve 的 host、remote URL 与证书文件名的共同推导起点；当前 `CONFIG_ENV` 缺少对应键时直接报错，没有内置兜底。
+该来源是 dev serve 的 host 与 remote URL 的推导起点；当前 `CONFIG_ENV` 缺少对应键时直接报错，没有内置兜底。证书来自仓库外的**共享开发证书**，不从这里推导。
 
-首次开发前运行一次 `npx mf gen:cert` 生成本地 HTTPS 证书（见下方 `gen:cert`）。
+首次开发前在应用仓库外生成一份共享证书并分发到各应用（见下方 `gen:cert` / `sync:cert`）；各应用仓库不再各自执行 `gen:cert`。
 
 ## 宿主用法
 
@@ -71,18 +71,39 @@ module.exports = createMFRspackConfig({
 ### `gen:cert`
 
 ```bash
-npx mf gen:cert [projectRoot]
+npx mf gen:cert [projectRoot] [--env-file <path>] [--out <dir>]
 ```
 
-一次性生成本地 HTTPS 证书：读取应用根 `.env` 的 `LOCAL_DEV_HOSTS` 全部域名，为每个域名生成 `certs/<host>.key` 与 `certs/<host>.crt`（RSA 2048、有效期 365 天、SAN 含该域名）。缺少 `LOCAL_DEV_HOSTS` 时明确报错，不读 `.env.example`、不内置域名兜底。生成的证书需浏览器手工信任，`certs/` 应保持在 gitignore 中。`projectRoot` 默认为 `process.cwd()`；各仓库通常在 `package.json` 里挂 `"gen:cert": "mf gen:cert"`。
+一次性生成**共享开发证书**：从 `--env-file` 指向的仓库外 `.env` 读取 `LOCAL_DEV_HOSTS` 全部域名，写到 `--out` 目录的 `<host>.key` / `<host>.crt`（RSA 2048、有效期 365 天、SAN 含该域名）。省略这两个选项时保持旧行为（读 `<projectRoot>/.env`、写 `<projectRoot>/certs`），`projectRoot` 默认为 `process.cwd()`。缺少 `LOCAL_DEV_HOSTS` 时明确报错，不读 `.env.example`、不内置域名兜底。
+
+```bash
+npx mf gen:cert --env-file ../dev-certs.env --out ../mf-dev-certs
+```
+
+### `sync:cert`
+
+```bash
+npx mf sync:cert --env-file <path> --from <dir> --to <repo>...
+```
+
+把共享证书分发到各应用仓库的 `certs/`。`--to` 写应用仓库根路径，可重复；仓库清单不写入配置文件。目标缺少证书时复制，内容一致时跳过，内容不同时报错且不覆盖（需人工先移走旧证书）。退出码 1 表示至少一个目标冲突。
+
+```bash
+npx mf sync:cert --env-file ../dev-certs.env --from ../mf-dev-certs \
+  --to ../dm-web-react/apps/main --to ../dm-mfe-institution-position --to ../dm-mfe-pingan-lishun-management
+```
+
+共享证书需**人工导入浏览器信任存储**才能让所有端口复用同一次信任；Windows 可用 `certutil -user -addstore Root <shared-dir>/<host>.crt`，之后重启浏览器。preset 不自动修改系统信任状态。应用仓库的 `certs/` 仍应保持在 gitignore 中。
 
 ### `doctor`
 
 ```bash
-npx mf doctor [projectRoot]
+npx mf doctor [projectRoot] [--env-file <path> --from <dir> [--to <repo>...]]
 ```
 
-对 `rspack.config.js` / `.ts` 与 `package.json` 做静态文本检查：插件选型、`asyncStartup`、`exposes` 的键与路径、`shared`/`externals` 冲突、proxy 头。Rspack 会自动改写 import，裸 `antd` shared 键会被报告，前缀键 `antd/es/` 可接受；`createMFRspackConfig` 与 `sharedDependencies` 变量均被识别为合法配置形态。发现错误时退出码为 1。
+对 `rspack.config.js` / `.ts` 与 `package.json` 做静态文本检查：插件选型、`asyncStartup`、`exposes` 的键与路径、`shared`/`externals` 冲突、proxy 头。Rspack 会自动改写 import，裸 `antd` shared 键会被报告，前缀键 `antd/es/` 可接受；`createMFRspackConfig` 与 `sharedDependencies` 变量均被识别为合法配置形态。
+
+传 `--env-file` 与 `--from` 时额外检查共享证书一致性：`--to` 列出的每个仓库都不得缺失、多出或篡改 `<host>.crt`/`<host>.key`，否则报 `CERT-SHARED-DRIFT`；省略 `--to` 时只检查当前仓库的 `certs/`。发现错误时退出码为 1。
 
 ## 模板
 

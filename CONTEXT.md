@@ -26,8 +26,12 @@ _Avoid_: 通用配置、公共配置
 _Avoid_: 应用配置、环境变量、DEV_HOSTS
 
 **本地域名唯一来源**：
-应用根 `.env` 里的 `LOCAL_DEV_HOSTS` JSON，按 `CONFIG_ENV` 取 host；是 dev serve 的 host、remote URL 与证书文件名的共同推导起点。未配置时直接报错，没有内置回落。
-_Avoid_: DEV_HOSTS、个人覆盖、团队默认域名
+应用根 `.env` 里的 `LOCAL_DEV_HOSTS` JSON，按 `CONFIG_ENV` 取 host；是 dev serve 的 host 与 remote URL 的推导起点。证书文件名的域名来源见「共享开发证书」。未配置时直接报错，没有内置回落。
+_Avoid_: DEV_HOSTS、个人覆盖、团队默认域名、共享 `.env`
+
+**共享开发证书**：
+在应用仓库外，按共享 `.env` 的 `LOCAL_DEV_HOSTS` 一次性生成的同一套 `.crt`/`.key`，由 preset 分发到各应用仓库；浏览器信任由用户自行导入，不由 preset 修改系统信任存储。
+_Avoid_: 每应用自生成证书、共享证书仓库清单、trust:cert
 
 **部署占位符**：
 生产构建写入产物、发布阶段由 preset 提供的脚本统一替换的约定字面量。开发构建写真实值，不进入替换流程。

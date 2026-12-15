@@ -60,7 +60,33 @@ export const BUILD_MODES: { readonly STANDALONE: 'standalone'; readonly REMOTE: 
 
 export function shouldIgnoreRemoteGlobalCss(resource: string, context?: string): boolean;
 
-export function doctor(root?: string): DoctorFinding[];
+export type GenerateDevCertsOptions = {
+  root?: string;
+  envFile?: string;
+  outDir?: string;
+};
+
+export type SharedCertResult = {
+  dir: string;
+  status: 'copied' | 'skipped' | 'error';
+  detail?: string;
+};
+
+export type SyncSharedCertsOptions = {
+  envFile: string;
+  fromDir: string;
+  toDirs: string[];
+};
+
+export type DoctorOptions = {
+  envFile?: string;
+  fromDir?: string;
+  toDirs?: string[];
+};
+
+export function generateDevCerts(options?: GenerateDevCertsOptions | string): string[];
+export function syncSharedCerts(options: SyncSharedCertsOptions): { hosts: string[]; results: SharedCertResult[] };
+export function doctor(root?: string, options?: DoctorOptions): DoctorFinding[];
 
 export const DEFAULT_SHARED: Record<string, unknown>;
 export const DEFAULT_SHARED_VERSIONS: Record<string, string>;

@@ -1,5 +1,11 @@
 # @d-matrix/mf-preset
 
+## 0.8.0
+
+### Minor Changes
+
+- 本地 HTTPS 证书改为在项目外一次性生成并分发：`gen:cert` 支持 `--env-file` / `--out`，新增 `sync:cert` 按 `--to` 分发并校验冲突，`doctor` 新增 `CERT-SHARED-DRIFT` 跨仓库一致性检查。各应用仓库不再各自生成证书。
+
 ## 0.7.2
 
 ### Patch Changes

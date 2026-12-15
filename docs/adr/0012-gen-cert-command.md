@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0013
 ---
 
 # 通过 preset 的 mf gen:cert 一次性生成本地开发证书

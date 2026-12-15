@@ -159,6 +159,115 @@ for (const rule of [
   assert.ok(badRules.includes(rule), `doctor should report ${rule}`);
 }
 
+// --- 共享证书一致性：doctor 按显式 --to 检查各仓库证书 ---
+
+const certRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-preset-certs-'));
+fs.writeFileSync(
+  path.join(certRoot, 'package.json'),
+  JSON.stringify({
+    dependencies: { '@module-federation/enhanced': '2.9.0' },
+    scripts: { 'rewrite-env': 'node x.js' },
+  }),
+);
+fs.mkdirSync(path.join(certRoot, 'src'));
+fs.writeFileSync(path.join(certRoot, 'src', 'export-app.tsx'), '');
+fs.writeFileSync(
+  path.join(certRoot, 'rspack.config.js'),
+  [
+    'new ModuleFederationPlugin({',
+    '  experiments: { asyncStartup: true },',
+    '  manifest: true,',
+    "  exposes: { './export-app': './src/export-app.tsx' },",
+    '  shared: { react: {} },',
+    '});',
+    'module.exports = { devServer: { allowedHosts: "all", headers: { "Access-Control-Allow-Origin": "*" } } };',
+  ].join('\n'),
+);
+const sharedEnv = path.join(certRoot, 'dev-certs.env');
+fs.writeFileSync(sharedEnv, 'LOCAL_DEV_HOSTS={"dev":"local.shared.test"}\n');
+const sharedCerts = path.join(certRoot, 'shared-certs');
+const goodRoot = path.join(certRoot, 'good');
+const driftRoot = path.join(certRoot, 'drift');
+const goodCerts = path.join(goodRoot, 'certs');
+const driftCerts = path.join(driftRoot, 'certs');
+fs.mkdirSync(sharedCerts);
+fs.mkdirSync(goodCerts, { recursive: true });
+fs.mkdirSync(driftCerts, { recursive: true });
+const certFiles = { 'local.shared.test.crt': 'SHARED-CRT', 'local.shared.test.key': 'SHARED-KEY' };
+for (const [name, text] of Object.entries(certFiles)) {
+  fs.writeFileSync(path.join(sharedCerts, name), text);
+  fs.writeFileSync(path.join(goodCerts, name), text);
+  fs.writeFileSync(path.join(driftCerts, name), text);
+}
+fs.writeFileSync(path.join(driftCerts, 'local.shared.test.crt'), 'DRIFTED-CRT');
+
+const previousCertEnv = process.env.LOCAL_DEV_HOSTS;
+delete process.env.LOCAL_DEV_HOSTS;
+let certFindings;
+let noConfigFindings;
+let missingFindings;
+let extraFindings;
+let defaultFindings;
+try {
+  certFindings = doctor(certRoot, { envFile: sharedEnv, fromDir: sharedCerts, toDirs: [goodRoot, driftRoot] });
+  const noConfigRoot = path.join(certRoot, 'no-config');
+  fs.mkdirSync(noConfigRoot);
+  noConfigFindings = doctor(noConfigRoot, { envFile: sharedEnv, fromDir: sharedCerts, toDirs: [driftRoot] });
+
+  const missingRoot = path.join(certRoot, 'missing');
+  const extraRoot = path.join(certRoot, 'extra');
+  fs.mkdirSync(path.join(missingRoot, 'certs'), { recursive: true });
+  fs.mkdirSync(path.join(extraRoot, 'certs'), { recursive: true });
+  for (const [name, text] of Object.entries(certFiles)) {
+    fs.writeFileSync(path.join(extraRoot, 'certs', name), text);
+  }
+  fs.writeFileSync(path.join(extraRoot, 'certs', 'unexpected.crt'), 'EXTRA');
+  missingFindings = doctor(certRoot, { envFile: sharedEnv, fromDir: sharedCerts, toDirs: [missingRoot] });
+  extraFindings = doctor(certRoot, { envFile: sharedEnv, fromDir: sharedCerts, toDirs: [extraRoot] });
+  defaultFindings = doctor(certRoot, { envFile: sharedEnv, fromDir: sharedCerts });
+} finally {
+  if (previousCertEnv === undefined) delete process.env.LOCAL_DEV_HOSTS;
+  else process.env.LOCAL_DEV_HOSTS = previousCertEnv;
+  fs.rmSync(certRoot, { recursive: true, force: true });
+}
+assert.ok(
+  !certFindings.some((finding) => finding.rule === 'CERT-SHARED-DRIFT' && finding.detail.includes(goodRoot)),
+  '与共享证书一致的仓库不应报漂移',
+);
+assert.ok(
+  certFindings.some(
+    (finding) => finding.rule === 'CERT-SHARED-DRIFT'
+      && finding.detail.includes(driftRoot)
+      && finding.detail.includes('local.shared.test.crt'),
+  ),
+  '证书内容不同的仓库应报 CERT-SHARED-DRIFT',
+);
+assert.ok(noConfigFindings.some((finding) => finding.rule === 'CONFIG-FILE'), '无配置文件仍应报 CONFIG-FILE');
+assert.ok(
+  noConfigFindings.some((finding) => finding.rule === 'CERT-SHARED-DRIFT'),
+  '无配置文件的仓库也必须执行共享证书校验',
+);
+assert.ok(
+  missingFindings.some(
+    (finding) => finding.rule === 'CERT-SHARED-DRIFT'
+      && finding.detail.includes('missing')
+      && finding.detail.includes('缺失'),
+  ),
+  '缺少证书文件应报 CERT-SHARED-DRIFT',
+);
+assert.ok(
+  extraFindings.some(
+    (finding) => finding.rule === 'CERT-SHARED-DRIFT'
+      && finding.detail.includes('extra')
+      && finding.detail.includes('unexpected.crt'),
+  ),
+  '多余证书文件应报 CERT-SHARED-DRIFT',
+);
+assert.ok(
+  defaultFindings.some((finding) => finding.rule === 'CERT-SHARED-DRIFT' && finding.detail.includes(certRoot)),
+  '省略 --to 时应检查当前仓库',
+);
+
 // --- 发布就绪：发布定位与依赖/peer 声明 ---
 
 const releaseManifest = require('../package.json');

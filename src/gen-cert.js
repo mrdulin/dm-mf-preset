@@ -5,23 +5,19 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const dotenvx = require('@dotenvx/dotenvx');
-const { parseLocalDevHosts } = require('./create-subapp-rspack-config');
+const { readCertHosts } = require('./shared-certs');
 
-function generateDevCerts(root) {
-  const cwd = path.resolve(root || process.cwd());
-  dotenvx.config({ path: path.resolve(cwd, '.env'), quiet: true });
-  const hosts = parseLocalDevHosts(process.env.LOCAL_DEV_HOSTS);
-  const values = [...new Set(Object.values(hosts))];
-  if (values.length === 0) {
-    throw new Error('[gen:cert] .env 缺少 LOCAL_DEV_HOSTS，无法生成证书；请先配置本地开发域名。');
-  }
+function generateDevCerts(options = {}) {
+  const opts = typeof options === 'string' ? { root: options } : options;
+  const cwd = path.resolve(opts.root || process.cwd());
+  const envPath = path.resolve(cwd, opts.envFile || '.env');
+  const hostNames = readCertHosts(envPath, 'gen:cert');
 
-  const certsDir = path.resolve(cwd, 'certs');
+  const certsDir = path.resolve(cwd, opts.outDir || 'certs');
   fs.mkdirSync(certsDir, { recursive: true });
   const isWindows = os.platform() === 'win32';
   const opensslEnv = isWindows ? { ...process.env, MSYS_NO_PATHCONV: '1' } : process.env;
-  for (const host of values) {
+  for (const host of hostNames) {
     const keyPath = path.join(certsDir, `${host}.key`);
     const crtPath = path.join(certsDir, `${host}.crt`);
     execFileSync(
@@ -38,7 +34,7 @@ function generateDevCerts(root) {
     );
     console.log(`[gen:cert] 已生成 ${host} 的证书`);
   }
-  return values;
+  return hostNames;
 }
 
 module.exports = { generateDevCerts };
