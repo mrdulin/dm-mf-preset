@@ -12,8 +12,8 @@ function syncSharedCerts({ envFile, fromDir, toDirs }) {
     const appRoot = path.resolve(toDir);
     const target = path.join(appRoot, 'certs');
     const { problems } = findCertDrift(target, files, sourceBytes);
-    const conflict = problems.find((problem) => problem.includes('不一致'));
-    if (conflict) return { dir: appRoot, status: 'error', detail: conflict };
+    const conflict = problems.find((problem) => problem.kind === 'mismatch');
+    if (conflict) return { dir: appRoot, status: 'error', detail: conflict.message };
     if (problems.length === 0) return { dir: appRoot, status: 'skipped' };
 
     fs.mkdirSync(target, { recursive: true });

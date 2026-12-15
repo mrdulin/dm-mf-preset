@@ -111,7 +111,7 @@ function readDevCert(cwd, host, extension) {
   const certPath = path.resolve(cwd, 'certs', `${host}.${extension}`);
   if (!fs.existsSync(certPath)) {
     throw new Error(
-      `[dev-server] 缺少本地开发证书 ${certPath}；请为 ${host} 生成证书，或切换 CONFIG_ENV 到已有证书的环境。`,
+      `[dev-server] 缺少本地开发证书 ${certPath}；请从共享证书目录用 mf sync:cert 分发，或切换 CONFIG_ENV 到已有证书的环境。`,
     );
   }
   return fs.readFileSync(certPath);
@@ -303,7 +303,7 @@ function createSubAppRspackConfig(options) {
     devServer: {
       ...base.devServer,
       ...mfPreset.devServer,
-      host: localDevHost || 'localhost',
+      ...(localDevHost ? { host: localDevHost } : {}),
       // 子应用本地联调代理只在 serve 写入：build/CI 配置里出现 dev-server 专属字段会误导后续工具。
       // 整体写入而非合并：preset 当前没有 proxy 来源，应用传入的数组就是最终值。
       ...(isServe && opts.devServerProxy ? { proxy: opts.devServerProxy } : {}),

@@ -145,7 +145,7 @@ function checkSharedCerts({ envFile, fromDir, toDirs }, push) {
     if (extra.length > 0) {
       push('CERT-SHARED-DRIFT', `${appRoot}: 多余证书 ${extra.join(', ')}`);
     }
-    if (problems.length > 0) push('CERT-SHARED-DRIFT', `${appRoot}: ${problems.join('; ')}`);
+    if (problems.length > 0) push('CERT-SHARED-DRIFT', `${appRoot}: ${problems.map((problem) => problem.message).join('; ')}`);
   }
 }
 

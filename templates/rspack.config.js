@@ -8,4 +8,5 @@ const uniqueName = 'mfeReplaceMe';
 module.exports = createSubAppRspackConfig({
   uniqueName,
   mfName,
+  buildMode: process.env.MF_BUILD_MODE,
 });

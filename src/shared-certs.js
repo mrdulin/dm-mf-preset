@@ -35,8 +35,10 @@ function findCertDrift(target, files, sourceBytes) {
   const extra = existingCerts.filter((name) => !files.includes(name));
   const problems = files.flatMap((name) => {
     const targetPath = path.join(target, name);
-    if (!fs.existsSync(targetPath)) return [`${name} 缺失`];
-    if (!fs.readFileSync(targetPath).equals(sourceBytes.get(name))) return [`${name} 与共享证书不一致`];
+    if (!fs.existsSync(targetPath)) return [{ kind: 'missing', name, message: `${name} 缺失` }];
+    if (!fs.readFileSync(targetPath).equals(sourceBytes.get(name))) {
+      return [{ kind: 'mismatch', name, message: `${name} 与共享证书不一致` }];
+    }
     return [];
   });
   return { extra, problems };

@@ -54,8 +54,12 @@ _Avoid_: 子应用 proxy、本地代理
 _Avoid_: 容器配置、联邦配置
 
 **共享依赖基线**：
-preset 统一定义、所有消费方按同一版本契约经 MF share scope 复用同一模块实例的 singleton 依赖集合；新增或调整一项即构成跨仓契约，需 preset 发版后各消费方同步升级。基线上同时存在裸键与请求前缀键时，两者分别覆盖精确请求与深路径请求，不可互相替代。
+preset 统一定义、所有消费方按同一版本契约经 MF share scope 复用同一模块实例的 singleton 依赖集合；新增或调整一项即构成跨仓契约，需 preset 发版后各消费方同步升级。基线上同时存在裸键与请求前缀键时，两者分别覆盖精确请求与深路径请求，不可互相替代。基线只收 npm 包，宿主本地源码模块不在其中。
 _Avoid_: shared 配置、公共依赖清单
+
+**本地源码模块单例**：
+有实例身份的宿主本地源码模块（store、history 等）：不进入共享依赖基线，由宿主用 realm 级模块注册表包住后经 exposes 直出。见宿主 `docs/adr/README.md`（0060/0062）与 `apps/main/src/modules/bond/routes/CONTEXT.md`。
+_Avoid_: 把 store/history 放进 shared、MF shared singleton 化本地模块
 
 **参数化差异**：
 历史概念：结构相同但取值随应用变化的配置曾由应用自持；在子应用完整配置工厂路径下，这些取值由 preset 按统一约定给出，应用只提供应用身份参数。
