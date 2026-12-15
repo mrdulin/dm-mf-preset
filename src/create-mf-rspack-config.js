@@ -6,15 +6,27 @@ const DEFAULT_SHARED_VERSIONS = {
   'react-redux': '7.2.1',
   lodash: '4.17.21',
   moment: '2.29.4',
+  // 裸 echarts 覆盖 echarts-for-react 全量入口；前缀键覆盖 echarts/core 等深路径
+  echarts: '5.4.1',
   'echarts/': '5.4.1',
+  'echarts-for-react': '3.0.2',
   'antd/es/': '3.25.0',
+  // dmui-v4 的 antd 4 locale 由三方共用同一实例
+  'antdV4/': '4.24.16',
   '@dm/dmui-v4': '1.4.6',
+  '@d-matrix/icons-react': '0.100.0',
   // styled-components 作为 shared singleton，避免多实例导致样式注入冲突
   'styled-components': '5.3.0',
 };
 
+// 精确版本等价于「必须完全相等」，任一应用单独升补丁就会静默破坏 singleton 共享。
+// 数字开头视为精确版本并加 ^；调用方显式传入的 semver 范围原样保留。
+function toCompatibleRange(version) {
+  return /^\d/.test(version) ? `^${version}` : version;
+}
+
 const DEFAULT_SHARED = Object.keys(DEFAULT_SHARED_VERSIONS).reduce((shared, name) => {
-  shared[name] = { singleton: true, requiredVersion: DEFAULT_SHARED_VERSIONS[name] };
+  shared[name] = { singleton: true, requiredVersion: toCompatibleRange(DEFAULT_SHARED_VERSIONS[name]) };
   return shared;
 }, {});
 
@@ -29,7 +41,7 @@ function buildSharedConfig(opts) {
   const shared = Object.keys(DEFAULT_SHARED).reduce((result, name) => {
     result[name] = Object.assign({}, DEFAULT_SHARED[name]);
     if (versions[name] !== undefined) {
-      result[name].requiredVersion = versions[name];
+      result[name].requiredVersion = toCompatibleRange(versions[name]);
     }
     return result;
   }, {});

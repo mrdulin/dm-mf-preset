@@ -59,14 +59,21 @@ assert.strictEqual(config.devServer.port, 3002);
 assert.strictEqual(config.devServer.allowedHosts, 'all');
 assert.strictEqual(config.devServer.headers['Access-Control-Allow-Origin'], '*');
 const shared = config.plugins[0].options.shared;
-assert.strictEqual(shared.lodash.requiredVersion, '4.17.21');
-assert.strictEqual(shared['echarts/'].requiredVersion, '5.4.1');
+// requiredVersion 用 ^ 兼容范围：补丁/小版本升级不会静默破坏 singleton 共享
+assert.strictEqual(shared.lodash.requiredVersion, '^4.17.21');
+assert.strictEqual(shared['echarts/'].requiredVersion, '^5.4.1');
 // 源码使用前缀键 antd/es/，绕开自动 import 改写导致的裸键失效
-assert.strictEqual(shared['antd/es/'].requiredVersion, '3.25.0');
-assert.strictEqual(shared['@dm/dmui-v4'].requiredVersion, '1.4.6');
-assert.strictEqual(shared['react-redux'].requiredVersion, '7.2.1');
+assert.strictEqual(shared['antd/es/'].requiredVersion, '^3.25.0');
+assert.strictEqual(shared['@dm/dmui-v4'].requiredVersion, '^1.4.6');
+assert.strictEqual(shared['react-redux'].requiredVersion, '^7.2.1');
+// 裸 echarts 覆盖 echarts-for-react 全量入口的 import；前缀键继续覆盖 echarts/core 等深路径
+assert.strictEqual(shared.echarts.requiredVersion, '^5.4.1');
+assert.strictEqual(shared['echarts-for-react'].requiredVersion, '^3.0.2');
+// dmui-v4 用的 antd 4 locale 与 icons 由三方共用同一实例
+assert.strictEqual(shared['antdV4/'].requiredVersion, '^4.24.16');
+assert.strictEqual(shared['@d-matrix/icons-react'].requiredVersion, '^0.100.0');
 // styled-components 作为 shared singleton，校验其 requiredVersion
-assert.strictEqual(shared['styled-components'].requiredVersion, '5.3.0');
+assert.strictEqual(shared['styled-components'].requiredVersion, '^5.3.0');
 // 显式校验 styled-components 的 singleton 配置
 assert.strictEqual(shared['styled-components'].singleton, true);
 assert.deepStrictEqual(Object.keys(DEFAULT_SHARED_VERSIONS), [
@@ -75,9 +82,13 @@ assert.deepStrictEqual(Object.keys(DEFAULT_SHARED_VERSIONS), [
   'react-redux',
   'lodash',
   'moment',
+  'echarts',
   'echarts/',
+  'echarts-for-react',
   'antd/es/',
+  'antdV4/',
   '@dm/dmui-v4',
+  '@d-matrix/icons-react',
   'styled-components',
 ]);
 for (const name of Object.keys(shared)) {
@@ -102,9 +113,15 @@ const overridden = createMFRspackConfig({
   sharedVersions: { 'echarts/': '5.5.0' },
 });
 const mergedShared = overridden.plugins[0].options.shared;
-assert.strictEqual(mergedShared.lodash.requiredVersion, '4.17.21');
+assert.strictEqual(mergedShared.lodash.requiredVersion, '^4.17.21');
 assert.strictEqual(mergedShared.lodash.singleton, true);
-assert.strictEqual(mergedShared['echarts/'].requiredVersion, '5.5.0');
+assert.strictEqual(mergedShared['echarts/'].requiredVersion, '^5.5.0');
+// 调用方显式传入的 semver 范围原样保留，不再叠加 ^
+const ranged = createMFRspackConfig({
+  name: 'demo',
+  sharedVersions: { lodash: '>=4.0.0' },
+}).plugins[0].options.shared;
+assert.strictEqual(ranged.lodash.requiredVersion, '>=4.0.0');
 
 const findings = doctor(root);
 const errors = findings.filter((finding) => finding.level === 'error');
