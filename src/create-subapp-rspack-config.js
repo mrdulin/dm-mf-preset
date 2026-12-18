@@ -6,6 +6,7 @@ const rspack = require('@rspack/core');
 const dotenvx = require('@dotenvx/dotenvx');
 const { createMFRspackConfig } = require('./create-mf-rspack-config');
 const createBaseRspackConfig = require('./rspack-base-config');
+const { RemoteCssGuardPlugin } = require('./remote-css-guard');
 
 const CONFIG_ENVS = [
   'dev', 'alpha', 'qa', 'qa2', 'qa2alpha', 'qa2beta', 'gamma', 'delta', 'zeta',
@@ -223,6 +224,7 @@ function createSubAppRspackConfig(options) {
     ? [
         new CopyPostbuildScriptPlugin(appName),
         createRemoteGlobalCssReplacementPlugin(),
+        new RemoteCssGuardPlugin(),
       ]
     : [
         new rspack.HtmlRspackPlugin({

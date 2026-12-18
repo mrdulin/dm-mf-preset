@@ -60,6 +60,14 @@ export const BUILD_MODES: { readonly STANDALONE: 'standalone'; readonly REMOTE: 
 
 export function shouldIgnoreRemoteGlobalCss(resource: string, context?: string): boolean;
 
+/** 返回 remote CSS 产物中违反裸全局规则约束的选择器说明；无违规时返回空数组。 */
+export function findForbiddenRules(css: string): string[];
+
+/** rspack 插件：remote 构建发现裸全局 CSS 规则时向 compilation 注入错误。 */
+export class RemoteCssGuardPlugin {
+  apply(compiler: unknown): void;
+}
+
 export type GenerateDevCertsOptions = {
   root?: string;
   envFile?: string;
