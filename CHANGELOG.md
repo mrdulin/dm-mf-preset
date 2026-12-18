@@ -1,5 +1,11 @@
 # @d-matrix/mf-preset
 
+## 0.9.5
+
+### Patch Changes
+
+- 收紧 remote CSS 裸全局规则判定：裸元素选择器一律判红，`dm-` 类只有在 hash 父级之后才放行；导出 `findForbiddenRules` 与 `RemoteCssGuardPlugin` 的类型声明。
+
 ## 0.9.3
 
 ### Patch Changes
