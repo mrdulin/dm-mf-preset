@@ -135,6 +135,11 @@ try {
   assert.strictEqual(devConfig.resolve.alias['react/jsx-runtime'], 'react/jsx-runtime.js');
   assert.strictEqual(devConfig.devServer.port, 3111);
   assert.strictEqual(devConfig.devServer.host, 'local.qa.test');
+  assert.strictEqual(
+    findMfPlugin(devConfig)._options.remotes.dmWebHost,
+    'dmWebFederation@https://local.qa.test:8000/mf-manifest.json',
+    '本地宿主 remote 应读取宿主 manifest，不再指向固定入口文件',
+  );
 
   // 回归：LOCAL_DEV_HOSTS 与证书工具链共用唯一来源，shell 同名变量不得覆盖应用根 .env
   const shellHostsBefore = process.env.LOCAL_DEV_HOSTS;
@@ -247,8 +252,13 @@ try {
   const prodMfPlugin = findMfPlugin(prodConfig);
   assert.strictEqual(
     prodMfPlugin._options.remotes.dmWebHost,
-    'dmWebFederation@/quote-web/hostRemoteEntry.js',
-    '生产构建不应把宿主 remote 写成 CONFIG_ENV 派生的本地地址',
+    'dmWebFederation@/quote-web/mf-manifest.json',
+    '生产构建应固定读取部署目录的宿主 manifest，不依赖 CONFIG_ENV 或固定入口文件名',
+  );
+  assert.strictEqual(
+    prodMfPlugin._options.filename,
+    'remoteEntry.[contenthash:8].js',
+    '子应用 remoteEntry 应带 contenthash，规避 CDN 长期缓存旧入口',
   );
   // NODE_ENV 在工厂被调用时才生效：加载模块后切到 production，mode 与 NODE_ENV 定义都必须是生产值
   assert.strictEqual(prodConfig.mode, 'production');
@@ -327,9 +337,18 @@ try {
   const dist = path.join(fixture.dir, 'main', 'dist');
   const distFiles = fs.readdirSync(dist);
   assert.ok(distFiles.some((file) => /^main\.[a-f0-9]{8}\.js$/.test(file)), '入口文件应带 contenthash');
-  for (const asset of ['remoteEntry.js', 'mf-manifest.json', 'postbuild.js']) {
+  const remoteEntryFile = distFiles.find((file) => /^remoteEntry\.[a-f0-9]{8}\.js$/.test(file));
+  assert.ok(remoteEntryFile, 'remoteEntry 应带 contenthash');
+  const manifest = JSON.parse(fs.readFileSync(path.join(dist, 'mf-manifest.json'), 'utf8'));
+  assert.strictEqual(
+    manifest.metaData.remoteEntry.name,
+    remoteEntryFile,
+    'manifest 应记录哈希后的真实入口文件名，供消费方解析',
+  );
+  for (const asset of ['mf-manifest.json', 'postbuild.js']) {
     assert.ok(fs.existsSync(path.join(dist, asset)), `产物缺失：${asset}`);
   }
+  assert.ok(!fs.existsSync(path.join(dist, 'remoteEntry.js')), '不应再产出固定名 remoteEntry.js');
   assert.ok(!fs.existsSync(path.join(dist, 'index.html')), 'remote 模式不应产出独立页面 HTML');
 
   const css = distFiles

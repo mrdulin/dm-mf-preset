@@ -54,7 +54,7 @@ module.exports = createMFRspackConfig({
 
 ## 配置说明
 
-子应用完整配置工厂从 `process.cwd()` 推导应用根，生成子应用所需的一切：`context`、`entry`（`./src/standalone.tsx`）、`output`（`main/dist`、内容哈希文件名、`uniqueName`）、swc/scss/CSS/asset 规则、`@` → `src` 别名、`optimization`、DefinePlugin（`NODE_ENV` / `API_ENV` / `CONFIG_ENV`）、`CssExtractRspackPlugin`、`ProgressPlugin`、MF 插件、`HtmlRspackPlugin`（`./src/index.html`）、dev server 的 host/端口/HTTPS，以及 `postbuild.js` 的拷贝。
+子应用完整配置工厂从 `process.cwd()` 推导应用根，生成子应用所需的一切：`context`、`entry`（`./src/standalone.tsx`）、`output`（`main/dist`、内容哈希文件名、`uniqueName`）、swc/scss/CSS/asset 规则、`@` → `src` 别名、`optimization`、DefinePlugin（`NODE_ENV` / `API_ENV` / `CONFIG_ENV`）、`CssExtractRspackPlugin`、`ProgressPlugin`、MF 插件（`remoteEntry` 文件名带 `[contenthash:8]`，宿主经 `mf-manifest.json` 解析消费方入口）、`HtmlRspackPlugin`（`./src/index.html`）、dev server 的 host/端口/HTTPS，以及 `postbuild.js` 的拷贝。
 
 `uniqueName` 与 `mfName` 相互独立：前者是 rspack 产物标识，后者命名 MF 容器并作为 CSS Module 类名前缀。
 
@@ -63,7 +63,7 @@ module.exports = createMFRspackConfig({
 - **共享依赖**：基线包含 `react`、`react-dom`、`react-redux`、`lodash`、`moment`、裸 `echarts` 与 `echarts/`、`echarts-for-react`、`antd/es/` 与 `antdV4/`、`@dm/dmui-v4`、`@d-matrix/icons-react` 与 `styled-components`，全部 `singleton: true`。`DEFAULT_SHARED_VERSIONS` 导出的值本身就是 `^` 开头的 semver 范围字面量；`shared` 按包深合并，`sharedVersions` 覆盖时原样使用调用方给的值（不再自动补 `^`），需写范围请显式写 `^`。MF shared 只适用于 npm 包；宿主本地源码模块（store/history 等实例身份模块）不得 shared 化，见宿主 `docs/adr/README.md`（0060/0062）。
 - **类型声明**：子应用只暴露 `./export-app`，不生成自身类型（`generateTypes: false`）；宿主不消费子应用类型。`serve` 时仍从宿主拉取 `@mf-types.zip`，供本地类型检查使用；CI/部署构建不拉取。底层 `createMFRspackConfig` 的 `dts` 默认 `false`，需要生成类型的调用方显式传 `true` 或配置对象。
 - **CSS**：目标固定为 `chrome >= 48`，`.css` 链、scss 链与 CSS 压缩器共用同一常量，不提供环境变量覆盖入口。`@rspack/core` 保持 peer（>= 1.7.4）；loader、sass、dotenvx 与 MF 插件由预设提供，应用无需重复安装。
-- **部署占位符**（生产构建写入产物、发布阶段由预设脚本统一替换的约定字面量）：`VERSION_OVERRIDE`、`CONFIG_ENV_OVERRIDE`、`PUBLIC_PATH_OVERRIDE`。生产构建把宿主 remote 固定解析到部署约定的 `remoteEntry` 路径，不读取 `CONFIG_ENV`；只有 dev/serve 构建按 `CONFIG_ENV` 与 `LOCAL_DEV_HOSTS` 推导本地 host。预设把带环境白名单与应用 `package.json` 名称的 `postbuild.js` 拷到产物目录，发布阶段可在该目录执行 `node postbuild.js version=<v> env=<env>`。开发构建写真实值，不进入替换流程。
+- **部署占位符**（生产构建写入产物、发布阶段由预设脚本统一替换的约定字面量）：`VERSION_OVERRIDE`、`CONFIG_ENV_OVERRIDE`、`PUBLIC_PATH_OVERRIDE`。生产构建把宿主 remote 固定解析到部署目录的 `/quote-web/mf-manifest.json`（manifest 不缓存，内部记录带 contenthash 的真实入口文件名），不读取 `CONFIG_ENV`；只有 dev/serve 构建按 `CONFIG_ENV` 与 `LOCAL_DEV_HOSTS` 推导本地 host。预设把带环境白名单与应用 `package.json` 名称的 `postbuild.js` 拷到产物目录，发布阶段可在该目录执行 `node postbuild.js version=<v> env=<env>`。开发构建写真实值，不进入替换流程。
 - **不在预设内**：`ReactRefreshPlugin`、`RetryChunkLoadPlugin`、`RsdoctorRspackPlugin`、`TsCheckerRspackPlugin`、code-inspector 等诊断/增强插件，以及多入口与 SharedWorker，均属于宿主定制配置。
 
 ## CLI 工具

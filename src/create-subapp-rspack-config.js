@@ -13,7 +13,8 @@ const CONFIG_ENVS = [
   'uat', 'uat2', 'uat2alpha', 'uat2beta', 'uatalpha', 'uatbeta', 'uatgamma',
   'uatdelta', 'uatzeta', 'beta', 'prod',
 ];
-const HOST_REMOTE_ENTRY = 'hostRemoteEntry.js';
+// 宿主 remote 统一经 mf-manifest.json 解析：manifest 响应头不缓存，内部记录带 contenthash 的真实入口文件名。
+const HOST_REMOTE_MANIFEST = 'mf-manifest.json';
 const BUILD_MODES = { STANDALONE: 'standalone', REMOTE: 'remote' };
 // remote 模式下宿主已提供这些全局样式；子应用再次注入会因后加载覆盖宿主自定义规则。
 // 只匹配样式入口，不忽略 antd 组件本身的 JS 模块。
@@ -177,10 +178,11 @@ function createSubAppRspackConfig(options) {
   // 生产构建与 CONFIG_ENV 无关：发布环境由 postbuild 的 env 参数决定，CI 不提供 CONFIG_ENV。
   // 若沿用本地推导，CONFIG_ENV 缺失会回落到 dev，把宿主 remote 写成不可达的本地域名。
   const localDevHost = isProduction ? undefined : resolveLocalDevHost(configEnv, localDevHosts);
-  // LOCAL_DEV_HOSTS 是唯一来源，所有本地环境的 remote 都指向宿主绝对地址
+  // LOCAL_DEV_HOSTS 是唯一来源，所有本地环境的 remote 都指向宿主绝对地址；
+  // 生产固定读部署目录的宿主 manifest，不依赖宿主入口文件名。
   const hostRemote = isProduction
-    ? `/quote-web/${HOST_REMOTE_ENTRY}`
-    : `https://${localDevHost}:${localHostPort}/${HOST_REMOTE_ENTRY}`;
+    ? `/quote-web/${HOST_REMOTE_MANIFEST}`
+    : `https://${localDevHost}:${localHostPort}/${HOST_REMOTE_MANIFEST}`;
 
   // 本地 serve 从宿主 local.* 下载类型，地址用自签证书。
   // 放行自签证书由调用方的 dev script 显式设置，工厂不改写进程环境。
@@ -346,7 +348,7 @@ function createSubAppRspackConfig(options) {
 module.exports = {
   BUILD_MODES,
   CONFIG_ENVS,
-  HOST_REMOTE_ENTRY,
+  HOST_REMOTE_MANIFEST,
   assertConfigEnv,
   shouldIgnoreRemoteGlobalCss,
   createRemoteGlobalCssReplacementPlugin,

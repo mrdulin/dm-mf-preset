@@ -73,7 +73,9 @@ function createMFRspackConfig(options) {
   const { ModuleFederationPlugin, createModuleFederationConfig } = loadModuleFederation();
   const mfConfig = createModuleFederationConfig({
     name: opts.name,
-    filename: 'remoteEntry.js',
+    // 入口带 contenthash：内容变化才换文件名。消费方经不缓存的 mf-manifest.json
+    // 读取 metaData.remoteEntry.name 定位真实入口，规避 CDN 长期缓存旧固定名入口。
+    filename: 'remoteEntry.[contenthash:8].js',
     experiments: { asyncStartup: true },
     manifest: true,
     dts: normalizeDts(opts.dts),
