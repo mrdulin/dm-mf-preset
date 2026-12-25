@@ -76,6 +76,11 @@ assert.strictEqual(shared['@d-matrix/icons-react'].requiredVersion, '^0.100.0');
 assert.strictEqual(shared['styled-components'].requiredVersion, '^5.3.0');
 // 显式校验 styled-components 的 singleton 配置
 assert.strictEqual(shared['styled-components'].singleton, true);
+// react-dnd / html5 backend 持有模块级与 window 级单例状态，必须共享同一实例
+assert.strictEqual(shared['react-dnd'].requiredVersion, '^16.0.1');
+assert.strictEqual(shared['react-dnd'].singleton, true);
+assert.strictEqual(shared['react-dnd-html5-backend'].requiredVersion, '^16.0.1');
+assert.strictEqual(shared['react-dnd-html5-backend'].singleton, true);
 assert.deepStrictEqual(Object.keys(DEFAULT_SHARED_VERSIONS), [
   'react',
   'react-dom',
@@ -90,11 +95,15 @@ assert.deepStrictEqual(Object.keys(DEFAULT_SHARED_VERSIONS), [
   '@dm/dmui-v4',
   '@d-matrix/icons-react',
   'styled-components',
+  'react-dnd',
+  'react-dnd-html5-backend',
 ]);
 // 基线本身直接以 ^ 范围字面量声明，不再由生成函数补前缀
 assert.strictEqual(DEFAULT_SHARED_VERSIONS.react, '^16.14.0');
 assert.strictEqual(DEFAULT_SHARED_VERSIONS['echarts/'], '^5.4.1');
 assert.strictEqual(DEFAULT_SHARED_VERSIONS['styled-components'], '^5.3.0');
+assert.strictEqual(DEFAULT_SHARED_VERSIONS['react-dnd'], '^16.0.1');
+assert.strictEqual(DEFAULT_SHARED_VERSIONS['react-dnd-html5-backend'], '^16.0.1');
 for (const name of Object.keys(shared)) {
   assert.strictEqual(shared[name].singleton, true, `${name} should be singleton`);
 }

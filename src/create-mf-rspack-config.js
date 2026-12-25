@@ -19,6 +19,11 @@ const DEFAULT_SHARED_VERSIONS = {
   '@d-matrix/icons-react': '^0.100.0',
   // styled-components 作为 shared singleton，避免多实例导致样式注入冲突
   'styled-components': '^5.3.0',
+  // react-dnd 的 DndProvider 用模块级 refCount 管理 window 级单例 manager，
+  // HTML5Backend 的 setup 守卫也挂在 window 上；宿主与子应用各打一份时，
+  // 子应用弹层关闭会把宿主仍在使用的单例清空，再次打开即触发双 backend 报错。
+  'react-dnd': '^16.0.1',
+  'react-dnd-html5-backend': '^16.0.1',
 };
 
 const DEFAULT_SHARED = Object.keys(DEFAULT_SHARED_VERSIONS).reduce((shared, name) => {
