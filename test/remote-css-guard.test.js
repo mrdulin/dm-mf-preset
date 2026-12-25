@@ -32,6 +32,8 @@ expectClean('.hashed .dm-table { color: red; }', 'hash 父级之后的 dm- 类')
 expectClean('.mfeInstitutionPosition-src__tags .ant-tag { color: red; }', 'hash 父级下的 ant- 类');
 expectClean('._5pE884anY-6KmXkuq6RadQ\\=\\= { color: red; }', '生产 hash 类');
 expectClean('html .--lzsGZRZTNQqBRBR7DFZg\\=\\= { color: red; }', '双横线开头的 hash 类');
+expectClean('.\\+xppZXTsbN8SiQCxgkVYiQ\\=\\= { color: red; }', '转义 + 开头的 hash 类');
+expectClean('.mfeIndustryClassification-src__tags .\\+xppZXTsbN8SiQCxgkVYiQ\\=\\= { color: red; }', '转义 hash 类作为父级');
 expectClean('.dmuiv4-modal-wrap { z-index: 1000; }', '裸 dmuiv4- 类（按约定不拦）');
 expectClean('@keyframes spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }', 'keyframes');
 

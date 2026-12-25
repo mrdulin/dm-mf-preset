@@ -4,7 +4,9 @@
 const postcss = require('postcss');
 
 const GLOBAL_CLASS_PREFIXES = ['ant-', 'antv4-', 'dmuiv4-', 'dmui-v4-', 'dm-'];
-const CLASS_TOKEN = /\.(-{0,2}[_a-zA-Z][\w-]*)/g;
+// 支持 CSS Module 产物里的转义类名（如 `.\+xppZXTsbN8SiQCxgkVYiQ\=\=`），
+// 否则合法 hash 类会被当成裸元素选择器误报。
+const CLASS_TOKEN = /\.(-{0,2}(?:\\.|[a-zA-Z_])(?:\\.|[a-zA-Z0-9_-])*)/g;
 
 function classTokens(selector) {
   const result = [];
