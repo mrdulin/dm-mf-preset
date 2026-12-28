@@ -99,6 +99,7 @@ const identity = {
   uniqueName: 'mfeUnitUnique',
   mfName: 'mfeUnit',
 };
+const deploySlotPluginPath = require.resolve('../src/host-remote-deploy-slot-plugin');
 
 const previousArgv = process.argv.slice();
 const previousTls = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
@@ -139,6 +140,11 @@ try {
     findMfPlugin(devConfig)._options.remotes.dmWebHost,
     'dmWebFederation@https://local.qa.test:8000/mf-manifest.json',
     '本地宿主 remote 应读取宿主 manifest，不再指向固定入口文件',
+  );
+  assert.deepStrictEqual(
+    findMfPlugin(devConfig)._options.runtimePlugins,
+    [deploySlotPluginPath],
+    'dev 构建也应注入部署槽 runtime plugin，空槽信息时保持不变',
   );
 
   // 回归：LOCAL_DEV_HOSTS 与证书工具链共用唯一来源，shell 同名变量不得覆盖应用根 .env
@@ -253,7 +259,12 @@ try {
   assert.strictEqual(
     prodMfPlugin._options.remotes.dmWebHost,
     'dmWebFederation@/quote-web/mf-manifest.json',
-    '生产构建应固定读取部署目录的宿主 manifest，不依赖 CONFIG_ENV 或固定入口文件名',
+    '生产构建应保留部署目录的宿主 manifest 作为无槽信息时的回退入口',
+  );
+  assert.deepStrictEqual(
+    prodMfPlugin._options.runtimePlugins,
+    [deploySlotPluginPath],
+    '生产构建应注入部署槽 runtime plugin，由运行时代替写死 /quote-web/',
   );
   assert.strictEqual(
     prodMfPlugin._options.filename,
@@ -366,6 +377,9 @@ try {
     .filter((file) => file.endsWith('.js'))
     .map((file) => fs.readFileSync(path.join(dist, file), 'utf8'))
     .join('\n');
+  for (const token of ['dm-mf-preset-host-remote-deploy-slot', 'SUBPATH_OVERRIDE']) {
+    assert.ok(js.includes(token), `remote 产物应打包部署槽 runtime plugin：${token}`);
+  }
   for (const token of [
     'antd/lib/empty/style/css',
     'antd/dist/antd.css',

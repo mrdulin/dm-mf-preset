@@ -119,6 +119,9 @@ const pluginOptions = (options) => createMFRspackConfig({ name: 'demo', ...optio
 assert.strictEqual(pluginOptions({ dts: dtsOptions }).dts, dtsOptions);
 assert.strictEqual(pluginOptions({ dts: true }).dts, true);
 assert.strictEqual(pluginOptions({ dts: 'yes' }).dts, false);
+const runtimePlugins = ['/abs/path/host-remote-deploy-slot-plugin.js'];
+assert.deepStrictEqual(pluginOptions({ runtimePlugins }).runtimePlugins, runtimePlugins);
+assert.deepStrictEqual(pluginOptions({}).runtimePlugins, [], '未传 runtimePlugins 时应使用空数组');
 
 // 覆盖值原样使用：调用方写 ^ 就是 ^，写精确版本就是精确版本，不再自动补前缀
 const overridden = createMFRspackConfig({

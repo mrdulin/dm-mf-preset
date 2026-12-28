@@ -5,6 +5,7 @@ const path = require('path');
 const rspack = require('@rspack/core');
 const dotenvx = require('@dotenvx/dotenvx');
 const { createMFRspackConfig } = require('./create-mf-rspack-config');
+const { DEFAULT_HOST_DEPLOY_SLOT, HOST_REMOTE_MANIFEST, HOST_REMOTE_NAME } = require('./host-remote');
 const createBaseRspackConfig = require('./rspack-base-config');
 const { RemoteCssGuardPlugin } = require('./remote-css-guard');
 
@@ -13,8 +14,7 @@ const CONFIG_ENVS = [
   'uat', 'uat2', 'uat2alpha', 'uat2beta', 'uatalpha', 'uatbeta', 'uatgamma',
   'uatdelta', 'uatzeta', 'beta', 'prod',
 ];
-// 宿主 remote 统一经 mf-manifest.json 解析：manifest 响应头不缓存，内部记录带 contenthash 的真实入口文件名。
-const HOST_REMOTE_MANIFEST = 'mf-manifest.json';
+const HOST_REMOTE_DEPLOY_SLOT_PLUGIN_PATH = path.resolve(__dirname, 'host-remote-deploy-slot-plugin.js');
 const BUILD_MODES = { STANDALONE: 'standalone', REMOTE: 'remote' };
 // remote 模式下宿主已提供这些全局样式；子应用再次注入会因后加载覆盖宿主自定义规则。
 // 只匹配样式入口，不忽略 antd 组件本身的 JS 模块。
@@ -179,9 +179,9 @@ function createSubAppRspackConfig(options) {
   // 若沿用本地推导，CONFIG_ENV 缺失会回落到 dev，把宿主 remote 写成不可达的本地域名。
   const localDevHost = isProduction ? undefined : resolveLocalDevHost(configEnv, localDevHosts);
   // LOCAL_DEV_HOSTS 是唯一来源，所有本地环境的 remote 都指向宿主绝对地址；
-  // 生产固定读部署目录的宿主 manifest，不依赖宿主入口文件名。
+  // 生产保留部署目录的宿主 manifest 作为回退，运行时会按宿主页面注入的部署槽改写 entry。
   const hostRemote = isProduction
-    ? `/quote-web/${HOST_REMOTE_MANIFEST}`
+    ? `/${DEFAULT_HOST_DEPLOY_SLOT}/${HOST_REMOTE_MANIFEST}`
     : `https://${localDevHost}:${localHostPort}/${HOST_REMOTE_MANIFEST}`;
 
   // 本地 serve 从宿主 local.* 下载类型，地址用自签证书。
@@ -217,9 +217,10 @@ function createSubAppRspackConfig(options) {
   const mfPreset = createMFRspackConfig({
     name: opts.mfName,
     exposes: modeConfig.exposes,
-    remotes: { dmWebHost: `dmWebFederation@${hostRemote}` },
+    remotes: { dmWebHost: `${HOST_REMOTE_NAME}@${hostRemote}` },
     dts: hostTypesDts,
     port: localMfePort,
+    runtimePlugins: [HOST_REMOTE_DEPLOY_SLOT_PLUGIN_PATH],
   });
 
   const modePlugins = isRemoteBuild

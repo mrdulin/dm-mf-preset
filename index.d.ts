@@ -18,6 +18,8 @@ export type MFDtsOptions = {
   displayErrorInTerminal?: boolean;
 };
 
+export type MFRuntimePluginEntry = string | [string, Record<string, unknown>];
+
 export type MFPresetOptions = {
   name: string;
   exposes?: Record<string, string>;
@@ -27,6 +29,7 @@ export type MFPresetOptions = {
   dts?: boolean | MFDtsOptions;
   port?: number;
   devServer?: Record<string, unknown>;
+  runtimePlugins?: MFRuntimePluginEntry[];
 };
 
 export type SubAppBuildMode = 'standalone' | 'remote';

@@ -88,6 +88,7 @@ function createMFRspackConfig(options) {
     shareStrategy: 'loaded-first',
     exposes: opts.exposes || {},
     remotes: opts.remotes || {},
+    runtimePlugins: opts.runtimePlugins || [],
     shared: buildSharedConfig(opts),
   });
 
