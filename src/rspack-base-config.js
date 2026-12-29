@@ -160,8 +160,11 @@ module.exports = function createBaseRspackConfig() {
       new DefinePlugin({
         'process.env.NODE_ENV': JSON.stringify(isProduction ? 'production' : 'development'),
       }),
-      // 产物命名由工厂统一给出；这里沿用插件默认命名，不把宿主策略强加给子应用。
-      new CssExtractRspackPlugin(),
+      // CSS 与 JS 一样按内容哈希命名：CDN 对静态资源长期缓存，无哈希的 styles.css 会与新版 JS 错配。
+      new CssExtractRspackPlugin({
+        filename: '[name].[contenthash:8].css',
+        chunkFilename: '[name].[contenthash:8].css',
+      }),
       new ProgressPlugin(),
     ],
   };

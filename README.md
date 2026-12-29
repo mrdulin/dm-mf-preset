@@ -54,7 +54,7 @@ module.exports = createMFRspackConfig({
 
 ## 配置说明
 
-子应用完整配置工厂从 `process.cwd()` 推导应用根，生成子应用所需的一切：`context`、`entry`（`./src/standalone.tsx`）、`output`（`main/dist`、内容哈希文件名、`uniqueName`）、swc/scss/CSS/asset 规则、`@` → `src` 别名、`optimization`、DefinePlugin（`NODE_ENV` / `API_ENV` / `CONFIG_ENV`）、`CssExtractRspackPlugin`、`ProgressPlugin`、MF 插件（`remoteEntry` 文件名带 `[contenthash:8]`，宿主经 `mf-manifest.json` 解析消费方入口）、`HtmlRspackPlugin`（`./src/index.html`）、dev server 的 host/端口/HTTPS，以及 `postbuild.js` 的拷贝。
+子应用完整配置工厂从 `process.cwd()` 推导应用根，生成子应用所需的一切：`context`、`entry`（`./src/standalone.tsx`）、`output`（`main/dist`、内容哈希文件名、`uniqueName`）、swc/scss/CSS/asset 规则、`@` → `src` 别名、`optimization`、DefinePlugin（`NODE_ENV` / `API_ENV` / `CONFIG_ENV`）、`CssExtractRspackPlugin`（CSS 产物同样按 `[name].[contenthash:8].css` 命名，避免 CDN 长期缓存旧 `styles.css`）、`ProgressPlugin`、MF 插件（`remoteEntry` 文件名带 `[contenthash:8]`，宿主经 `mf-manifest.json` 解析消费方入口）、`HtmlRspackPlugin`（`./src/index.html`）、dev server 的 host/端口/HTTPS，以及 `postbuild.js` 的拷贝。
 
 `uniqueName` 与 `mfName` 相互独立：前者是 rspack 产物标识，后者命名 MF 容器并作为 CSS Module 类名前缀。
 

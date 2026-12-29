@@ -362,6 +362,13 @@ try {
   assert.ok(!fs.existsSync(path.join(dist, 'remoteEntry.js')), '不应再产出固定名 remoteEntry.js');
   assert.ok(!fs.existsSync(path.join(dist, 'index.html')), 'remote 模式不应产出独立页面 HTML');
 
+  const cssFiles = distFiles.filter((file) => file.endsWith('.css'));
+  assert.ok(cssFiles.length > 0, '应产出 CSS 文件');
+  for (const file of cssFiles) {
+    assert.ok(/^[a-z0-9-]+\.[a-f0-9]{8}\.css$/.test(file), `CSS 产物应带 contenthash：${file}`);
+  }
+  assert.ok(!distFiles.includes('styles.css'), '不应再产出固定名 styles.css');
+
   const css = distFiles
     .filter((file) => file.endsWith('.css'))
     .map((file) => fs.readFileSync(path.join(dist, file), 'utf8'))
@@ -377,6 +384,9 @@ try {
     .filter((file) => file.endsWith('.js'))
     .map((file) => fs.readFileSync(path.join(dist, file), 'utf8'))
     .join('\n');
+  for (const file of cssFiles) {
+    assert.ok(js.includes(file), `运行时 CSS 加载器应引用带哈希的 CSS 文件名：${file}`);
+  }
   for (const token of ['dm-mf-preset-host-remote-deploy-slot', 'SUBPATH_OVERRIDE']) {
     assert.ok(js.includes(token), `remote 产物应打包部署槽 runtime plugin：${token}`);
   }
