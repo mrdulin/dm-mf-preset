@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const rspack = require('@rspack/core');
 const dotenvx = require('@dotenvx/dotenvx');
+const { parseLocalDevHosts, resolveLocalDevHost } = require('./local-dev-hosts');
 const { createMFRspackConfig } = require('./create-mf-rspack-config');
 const { DEFAULT_HOST_DEPLOY_SLOT, HOST_REMOTE_MANIFEST, HOST_REMOTE_NAME } = require('./host-remote');
 const createBaseRspackConfig = require('./rspack-base-config');
@@ -44,44 +45,11 @@ function createRemoteGlobalCssReplacementPlugin() {
   });
 }
 
-// 纯 hostname：禁止协议、端口、路径与空白，只允许字母数字、连字符和点分隔的标签。
-const LOCAL_DEV_HOST_PATTERN = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/i;
-
 function assertConfigEnv(name, value) {
   if (!value) return;
   if (!CONFIG_ENVS.includes(value)) {
     throw new Error(`[config-env] ${name}="${value}" 不是合法环境；合法值：${CONFIG_ENVS.join(', ')}`);
   }
-}
-
-function parseLocalDevHosts(value) {
-  if (!value) return {};
-  /** @type {unknown} */
-  let parsed;
-  try {
-    parsed = JSON.parse(value);
-  } catch {
-    throw new Error(`[local-dev-hosts] LOCAL_DEV_HOSTS 不是合法 JSON：${value}`);
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error(`[local-dev-hosts] LOCAL_DEV_HOSTS 必须是以环境名为 key 的对象：${value}`);
-  }
-  for (const host of Object.values(parsed)) {
-    if (typeof host !== 'string' || !LOCAL_DEV_HOST_PATTERN.test(host)) {
-      throw new Error(`[local-dev-hosts] LOCAL_DEV_HOSTS 的值必须是纯 hostname：${value}`);
-    }
-  }
-  return /** @type {Record<string, string>} */ (parsed);
-}
-
-function resolveLocalDevHost(configEnv, localDevHosts) {
-  const host = localDevHosts[configEnv];
-  if (!host) {
-    throw new Error(
-      `[local-dev-hosts] CONFIG_ENV="${configEnv}" 在 LOCAL_DEV_HOSTS 中没有对应的本地开发域名；可选：${Object.keys(localDevHosts).join(', ') || '（空）'}`,
-    );
-  }
-  return host;
 }
 
 function resolveLocalHostTypesUrls(host, hostPort) {

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const { DEFAULT_SHARED } = require('./create-mf-rspack-config');
+const { DEFAULT_SHARED } = require('./shared-baseline');
 const { readSharedCertBytes, findCertDrift } = require('./shared-certs');
 
 const RULE_DEFS = {

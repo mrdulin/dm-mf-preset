@@ -21,6 +21,10 @@ _Avoid_: 内部私有包、公开依赖
 由 preset 提供的配置生成器：接收少量应用身份参数，产出子应用所需的完整构建配置，替代应用自持配置文件。与只覆盖静态部分的旧骨架不同，工厂对参数以外的构建、发布期配置全部负责。
 _Avoid_: 通用配置、公共配置
 
+**CLI 依赖隔离**：
+`doctor` / `gen:cert` / `sync:cert` 的加载路径不引入构建期重依赖（`@rspack/core`、`@module-federation/enhanced`、`postcss`），由纯常量/纯函数模块与 CLI 模块之间直接引用保证；不涉及拆包，也不减少 `npx` 安装时刻的整包下载体积。见 ADR 0017。
+_Avoid_: CLI 拆包、轻量 CLI 包、延迟 require 构建依赖
+
 **应用身份参数**：
 必须由子应用自己声明的取值：rspack 唯一名与联邦容器名。本地开发域名不属于其中——它从应用根 `.env` 的 `LOCAL_DEV_HOSTS` 读取。
 _Avoid_: 应用配置、环境变量、DEV_HOSTS

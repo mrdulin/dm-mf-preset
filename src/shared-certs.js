@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const dotenvx = require('@dotenvx/dotenvx');
-const { parseLocalDevHosts } = require('./create-subapp-rspack-config');
+const { parseLocalDevHosts } = require('./local-dev-hosts');
 
 function readCertHosts(envFile, label) {
   const envText = fs.readFileSync(path.resolve(envFile), 'utf8');

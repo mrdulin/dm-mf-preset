@@ -17,7 +17,7 @@
     "access": "public"
   },
   "scripts": {
-    "test": "node test/smoke.test.js && node test/host-remote-deploy-slot.test.js && node test/subapp-config.test.js && node test/remote-css-guard.test.js && node test/gen-cert.test.js && node test/sync-cert.test.js",
+    "test": "node test/smoke.test.js && node test/host-remote-deploy-slot.test.js && node test/subapp-config.test.js && node test/remote-css-guard.test.js && node test/gen-cert.test.js && node test/sync-cert.test.js && node test/cli-isolation.test.js",
     "changeset": "changeset",
     "version:packages": "changeset version",
     "release": "dotenvx run -f .env -- node scripts/check-token.js && dotenvx run -f .env -- changeset publish"
