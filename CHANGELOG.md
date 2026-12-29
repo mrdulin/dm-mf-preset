@@ -1,5 +1,12 @@
 # @d-matrix/mf-preset
 
+## 0.12.3
+
+### Patch Changes
+
+- 6f5b8fa: CLI 路径不加载构建依赖：`doctor` / `gen:cert` / `sync:cert` 不再间接引入 `@rspack/core`、`@module-federation/enhanced`、`postcss`；文档中的免安装调用改为 `npx @d-matrix/mf-preset <命令>`。
+- `gen:cert` 新增 `--if-empty` 选项：目标目录已有任何 `.crt`/`.key` 时报错退出且不覆盖，只允许空目录首次生成；脚手架模板的 `pnpm gen:cert` 即用此形态，后续用复制 `certs/` 目录复用同一套证书。默认行为不变（无条件覆盖），缺证书报错补充新项目可用 `pnpm gen:cert` 首次生成。
+
 ## 0.12.2
 
 ### Patch Changes
