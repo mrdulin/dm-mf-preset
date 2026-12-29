@@ -235,6 +235,11 @@ try {
     imports: true,
     serverUrl: 'https://local.qa.test:3111',
   });
+  // serve 的产物在内存，磁盘产物目录不存在；拷贝 postbuild.js 不能在 serve 注册，否则 afterEmit 写盘 ENOENT
+  assert.ok(
+    !remoteServeConfig.plugins.some((plugin) => plugin.constructor.name === 'CopyPostbuildScriptPlugin'),
+    'remote serve 不应注册 postbuild.js 拷贝插件',
+  );
   process.argv.splice(process.argv.indexOf('serve'), 1);
 
   // build/CI 不写 proxy：dev-server 字段只在 serve 有意义；

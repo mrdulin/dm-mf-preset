@@ -225,7 +225,9 @@ function createSubAppRspackConfig(options) {
 
   const modePlugins = isRemoteBuild
     ? [
-        new CopyPostbuildScriptPlugin(appName),
+        // serve 的产物在内存文件系统里，磁盘产物目录不存在，写 postbuild.js 会 ENOENT；
+        // 发布脚本只在构建写盘时随产物交付。
+        ...(isServe ? [] : [new CopyPostbuildScriptPlugin(appName)]),
         createRemoteGlobalCssReplacementPlugin(),
         new RemoteCssGuardPlugin(),
       ]
