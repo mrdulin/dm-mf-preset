@@ -29,7 +29,7 @@ CONFIG_ENV=dev
 LOCAL_DEV_HOSTS='{"dev":"local.dev.example.com","qa":"local.qa.example.com","uat":"local.uat.example.com","prod":"local.example.com"}'
 ```
 
-首次开发前在应用仓库外生成一份共享证书并分发到各应用，见 [docs/cli.md](docs/cli.md) 的 `gen:cert` / `sync:cert`。
+一个团队共享流程是先由 preset 在应用仓库外生成一份共享证书并分发到各应用，见 [docs/cli.md](docs/cli.md) 的 `gen:cert` / `sync:cert`；新脚手架项目也可用 `pnpm gen:cert`（即 `gen:cert --if-empty`）在空 `certs/` 中首次生成后复制给其他项目复用。
 
 ## 宿主用法
 
@@ -51,11 +51,12 @@ module.exports = createMFRspackConfig({
 ```bash
 npx @d-matrix/mf-preset doctor
 npx @d-matrix/mf-preset gen:cert --env-file ../dev-certs.env --out ../mf-dev-certs
+npx @d-matrix/mf-preset gen:cert --if-empty
 npx @d-matrix/mf-preset sync:cert --env-file ../dev-certs.env --from ../mf-dev-certs --to ../dm-mfe-institution-position
 ```
 
 ## 文档
 
 - [docs/configuration.md](docs/configuration.md)：配置说明、共享依赖、CSS、类型声明、部署占位符与模板
-- [docs/cli.md](docs/cli.md)：`gen:cert`、`sync:cert`、`doctor` 的参数与行为
+- [docs/cli.md](docs/cli.md)：`gen:cert`（含 `--if-empty`）、`sync:cert`、`doctor` 的参数与行为
 - [docs/adr/](docs/adr/)：架构决策记录

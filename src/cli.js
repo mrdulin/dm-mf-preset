@@ -4,7 +4,10 @@ const { doctor } = require('./doctor');
 const { generateDevCerts } = require('./gen-cert');
 const { syncSharedCerts } = require('./sync-cert');
 
-const USAGE = 'Usage: mf doctor [projectRoot] [--env-file <path> --from <dir> [--to <repo>...]] | mf gen:cert [projectRoot] [--env-file <path>] [--out <dir>] | mf sync:cert --env-file <path> --from <dir> --to <repo>...';
+const USAGE = 'Usage: mf doctor [projectRoot] [--env-file <path> --from <dir> [--to <repo>...]] | mf gen:cert [projectRoot] [--env-file <path>] [--out <dir>] [--if-empty] | mf sync:cert --env-file <path> --from <dir> --to <repo>...';
+
+// 无取值的布尔开关；其余 --key value 选项都需要取值。
+const BOOLEAN_FLAGS = new Set(['if-empty']);
 
 function parseArgs(args) {
   const positional = [];
@@ -16,6 +19,10 @@ function parseArgs(args) {
       continue;
     }
     const key = arg.slice(2);
+    if (BOOLEAN_FLAGS.has(key)) {
+      flags[key] = true;
+      continue;
+    }
     const value = args[i + 1];
     if (value === undefined || value.startsWith('--')) {
       throw new Error(`选项 --${key} 缺少取值`);
@@ -62,6 +69,7 @@ if (command === 'gen:cert') {
       root: positional[0] || process.cwd(),
       envFile,
       outDir: flags.out,
+      ifEmpty: flags['if-empty'] === true,
     });
   } catch (error) {
     fail(`[gen:cert] ${error.message}`);

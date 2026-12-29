@@ -34,7 +34,7 @@ _Avoid_: 应用配置、环境变量、DEV_HOSTS
 _Avoid_: DEV_HOSTS、个人覆盖、团队默认域名、共享 `.env`
 
 **共享开发证书**：
-在应用仓库外，按共享 `.env` 的 `LOCAL_DEV_HOSTS` 一次性生成的同一套 `.crt`/`.key`，由 preset 分发到各应用仓库；浏览器信任由用户自行导入，不由 preset 修改系统信任存储。
+在应用仓库外，按共享 `.env` 的 `LOCAL_DEV_HOSTS` 一次性生成的同一套 `.crt`/`.key`，由 preset 分发到各应用仓库；也可以在一套空 `certs/` 中首次生成后复制到其他仓库复用。浏览器信任由用户自行导入，不由 preset 修改系统信任存储。`gen:cert --if-empty` 只允许空目录首次生成，防止覆盖已复用的证书。
 _Avoid_: 每应用自生成证书、共享证书仓库清单、trust:cert
 
 **部署槽**：

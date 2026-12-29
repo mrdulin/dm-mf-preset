@@ -7,6 +7,12 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { readCertHosts } = require('./shared-certs');
 
+// 目标目录中已存在的证书文件名（只认 .crt / .key，忽略其它文件）。
+function findExistingCertFiles(certsDir) {
+  if (!fs.existsSync(certsDir)) return [];
+  return fs.readdirSync(certsDir).filter((name) => /\.(crt|key)$/.test(name)).sort();
+}
+
 function generateDevCerts(options = {}) {
   const opts = typeof options === 'string' ? { root: options } : options;
   const cwd = path.resolve(opts.root || process.cwd());
@@ -14,6 +20,14 @@ function generateDevCerts(options = {}) {
   const hostNames = readCertHosts(envPath, 'gen:cert');
 
   const certsDir = path.resolve(cwd, opts.outDir || 'certs');
+  if (opts.ifEmpty) {
+    const existing = findExistingCertFiles(certsDir);
+    if (existing.length > 0) {
+      throw new Error(
+        `${certsDir} 已存在证书（${existing.join(', ')}），--if-empty 不覆盖；如需重新生成请先移走旧证书，或复制已生成的 certs/ 目录复用同一套证书。`,
+      );
+    }
+  }
   fs.mkdirSync(certsDir, { recursive: true });
   const isWindows = os.platform() === 'win32';
   const opensslEnv = isWindows ? { ...process.env, MSYS_NO_PATHCONV: '1' } : process.env;

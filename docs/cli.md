@@ -7,10 +7,10 @@
 ## `gen:cert`
 
 ```bash
-npx @d-matrix/mf-preset gen:cert [projectRoot] [--env-file <path>] [--out <dir>]
+npx @d-matrix/mf-preset gen:cert [projectRoot] [--env-file <path>] [--out <dir>] [--if-empty]
 ```
 
-一次性生成**共享开发证书**：从 `--env-file` 指向的仓库外 `.env` 读取 `LOCAL_DEV_HOSTS` 全部域名，写到 `--out` 目录的 `<host>.key` / `<host>.crt`（RSA 2048、有效期 365 天、SAN 含该域名）。省略这两个选项时保持旧行为（读 `<projectRoot>/.env`、写 `<projectRoot>/certs`），`projectRoot` 默认为 `process.cwd()`。缺少 `LOCAL_DEV_HOSTS` 时明确报错，不读 `.env.example`、不内置域名兜底。
+一次性生成**共享开发证书**：从 `--env-file` 指向的仓库外 `.env` 读取 `LOCAL_DEV_HOSTS` 全部域名，写到 `--out` 目录的 `<host>.key` / `<host>.crt`（RSA 2048、有效期 365 天、SAN 含该域名）。省略这两个选项时保持旧行为（读 `<projectRoot>/.env`、写 `<projectRoot>/certs`），`projectRoot` 默认为 `process.cwd()`。缺少 `LOCAL_DEV_HOSTS` 时明确报错，不读 `.env.example`、不内置域名兜底。默认无条件覆盖同名证书；传 `--if-empty` 时目标目录已有任何 `.crt`/`.key` 就报错退出且不覆盖，只允许空目录首次生成——脚手架模板的 `pnpm gen:cert` 即用此形态，后续用复制 `certs/` 目录复用同一套证书。
 
 ```bash
 npx @d-matrix/mf-preset gen:cert --env-file ../dev-certs.env --out ../mf-dev-certs

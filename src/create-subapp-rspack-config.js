@@ -81,7 +81,7 @@ function readDevCert(cwd, host, extension) {
   const certPath = path.resolve(cwd, 'certs', `${host}.${extension}`);
   if (!fs.existsSync(certPath)) {
     throw new Error(
-      `[dev-server] 缺少本地开发证书 ${certPath}；请从共享证书目录用 mf sync:cert 分发，或切换 CONFIG_ENV 到已有证书的环境。`,
+      `[dev-server] 缺少本地开发证书 ${certPath}；请从共享证书目录用 mf sync:cert 分发、复制共享证书目录的 certs/，或在新项目中先执行 pnpm gen:cert 首次生成，或切换 CONFIG_ENV 到已有证书的环境。`,
     );
   }
   return fs.readFileSync(certPath);

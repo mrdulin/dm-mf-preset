@@ -21,5 +21,5 @@ status: accepted
 
 - `gen:cert` 新增 `--env-file` / `--out`，默认仍读 `<root>/.env`、写 `<root>/certs`，旧调用不破。
 - `sync:cert` 复制前比对 `.crt`/`.key` 指纹，相同跳过、不同报错；`doctor` 的 `CERT-SHARED-DRIFT` 在缺文件、多域名、内容不一致时报 error。
-- 各应用仓库删除 `gen:cert` script，证书目录仍保持 gitignore；浏览器信任需人工导入共享证书并重启浏览器。
+- 各应用仓库删除 `gen:cert` script，证书目录仍保持 gitignore；浏览器信任需人工导入共享证书并重启浏览器。后续 `dm-create-mfe` 模板重新为新项目提供 `gen:cert`（调用 `mf gen:cert --if-empty`，只允许空目录首次生成），但仍以复制/同步共享证书为主流程。
 - 共享 `.env` 只描述域名，不描述仓库拓扑；`--to` 的仓库列表由调用方给出。

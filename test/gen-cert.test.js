@@ -2,8 +2,14 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const { generateDevCerts } = require('../src/gen-cert');
+
+const CLI_BIN = path.resolve(__dirname, '..', 'src', 'cli.js');
+
+function runCli(args, cwd) {
+  return spawnSync(process.execPath, [CLI_BIN, ...args], { cwd, encoding: 'utf8' });
+}
 
 function readCertText(crtPath) {
   return execFileSync('openssl', ['x509', '-in', crtPath, '-noout', '-text'], { encoding: 'utf8' });
@@ -91,6 +97,50 @@ try {
     assert.ok(!fs.existsSync(path.join(missingRoot, 'certs')), '报错前不应创建 certs 目录');
   } finally {
     fs.rmSync(missingRoot, { recursive: true, force: true });
+  }
+
+  // --if-empty：空目录（含只有非证书文件）首次生成；已有 .crt/.key 时报错且不覆盖
+  const ifEmptyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-gen-cert-if-empty-'));
+  fs.writeFileSync(
+    path.join(ifEmptyRoot, '.env'),
+    'LOCAL_DEV_HOSTS={"dev":"local.if-empty.test"}\n',
+  );
+  try {
+    delete process.env.LOCAL_DEV_HOSTS;
+    fs.mkdirSync(path.join(ifEmptyRoot, 'certs'));
+    fs.writeFileSync(path.join(ifEmptyRoot, 'certs', 'README.txt'), 'not-a-cert');
+    withCwd(ifEmptyRoot, () => generateDevCerts({ root: ifEmptyRoot, ifEmpty: true }));
+    const crtPath = path.join(ifEmptyRoot, 'certs', 'local.if-empty.test.crt');
+    assert.ok(fs.existsSync(crtPath), '无证书时 --if-empty 应正常生成');
+    const firstCrt = fs.readFileSync(crtPath, 'utf8');
+
+    assert.throws(
+      () => withCwd(ifEmptyRoot, () => generateDevCerts({ root: ifEmptyRoot, ifEmpty: true })),
+      /--if-empty/,
+    );
+    assert.strictEqual(fs.readFileSync(crtPath, 'utf8'), firstCrt, '已有证书时不得覆盖');
+  } finally {
+    fs.rmSync(ifEmptyRoot, { recursive: true, force: true });
+  }
+
+  // --if-empty 在 CLI 上可解析且第二次执行以非零退出、不覆盖
+  const cliIfEmptyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-gen-cert-cli-if-empty-'));
+  fs.writeFileSync(
+    path.join(cliIfEmptyRoot, '.env'),
+    'LOCAL_DEV_HOSTS={"dev":"local.cli-if-empty.test"}\n',
+  );
+  try {
+    const first = runCli(['gen:cert', '--if-empty'], cliIfEmptyRoot);
+    assert.strictEqual(first.status, 0, `首次 --if-empty 应成功：\n${first.stdout}\n${first.stderr}`);
+    const crtPath = path.join(cliIfEmptyRoot, 'certs', 'local.cli-if-empty.test.crt');
+    const firstCrt = fs.readFileSync(crtPath, 'utf8');
+
+    const second = runCli(['gen:cert', '--if-empty'], cliIfEmptyRoot);
+    assert.strictEqual(second.status, 1, '已有证书时 --if-empty 应失败退出');
+    assert.match(second.stderr, /--if-empty/);
+    assert.strictEqual(fs.readFileSync(crtPath, 'utf8'), firstCrt, '已有证书时不得覆盖');
+  } finally {
+    fs.rmSync(cliIfEmptyRoot, { recursive: true, force: true });
   }
 } finally {
   for (const key of envKeys) {

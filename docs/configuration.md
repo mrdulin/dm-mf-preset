@@ -15,7 +15,7 @@ LOCAL_DEV_HOSTS='{"dev":"local.dev.example.com","qa":"local.qa.example.com","uat
 
 该来源是 dev serve 的 host 与 remote URL 的推导起点；当前 `CONFIG_ENV` 缺少对应键时直接报错，没有内置兜底。证书来自仓库外的**共享开发证书**，不从这里推导。
 
-首次开发前在应用仓库外生成一份共享证书并分发到各应用（见 `docs/cli.md` 的 `gen:cert` / `sync:cert`）；各应用仓库不再各自执行 `gen:cert`。
+一个团队共享流程是在应用仓库外生成一份共享证书并分发到各应用（见 `docs/cli.md` 的 `gen:cert` / `sync:cert`）；应用仓库可用 `gen:cert --if-empty` 在没有任何证书时首次生成，后续通过复制 `certs/` 目录复用同一套证书。
 
 子应用完整配置工厂从 `process.cwd()` 推导应用根，生成子应用所需的一切：`context`、`entry`（`./src/standalone.tsx`）、`output`（`main/dist`、内容哈希文件名、`uniqueName`）、swc/scss/CSS/asset 规则、`@` → `src` 别名、`optimization`、DefinePlugin（`NODE_ENV` / `API_ENV` / `CONFIG_ENV`）、`CssExtractRspackPlugin`（CSS 产物同样按 `[name].[contenthash:8].css` 命名，避免 CDN 长期缓存旧 `styles.css`）、`ProgressPlugin`、MF 插件（`remoteEntry` 文件名带 `[contenthash:8]`，宿主经 `mf-manifest.json` 解析消费方入口）、`HtmlRspackPlugin`（`./src/index.html`）、dev server 的 host/端口/HTTPS，以及 `postbuild.js` 的拷贝。
 

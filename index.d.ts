@@ -75,6 +75,8 @@ export type GenerateDevCertsOptions = {
   root?: string;
   envFile?: string;
   outDir?: string;
+  /** 目标目录已有 .crt/.key 时报错退出、不覆盖，只允许空目录首次生成。 */
+  ifEmpty?: boolean;
 };
 
 export type SharedCertResult = {
