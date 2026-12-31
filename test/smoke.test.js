@@ -81,6 +81,9 @@ assert.strictEqual(shared['react-dnd'].requiredVersion, '^16.0.1');
 assert.strictEqual(shared['react-dnd'].singleton, true);
 assert.strictEqual(shared['react-dnd-html5-backend'].requiredVersion, '^16.0.1');
 assert.strictEqual(shared['react-dnd-html5-backend'].singleton, true);
+// react-contexify 的菜单注册表是模块级单例，宿主主 runtime 与容器 runtime 各持一份时右键菜单静默失效
+assert.strictEqual(shared['react-contexify'].requiredVersion, '^6.0.0');
+assert.strictEqual(shared['react-contexify'].singleton, true);
 assert.deepStrictEqual(Object.keys(DEFAULT_SHARED_VERSIONS), [
   'react',
   'react-dom',
@@ -97,6 +100,7 @@ assert.deepStrictEqual(Object.keys(DEFAULT_SHARED_VERSIONS), [
   'styled-components',
   'react-dnd',
   'react-dnd-html5-backend',
+  'react-contexify',
 ]);
 // 基线本身直接以 ^ 范围字面量声明，不再由生成函数补前缀
 assert.strictEqual(DEFAULT_SHARED_VERSIONS.react, '^16.14.0');
@@ -104,6 +108,7 @@ assert.strictEqual(DEFAULT_SHARED_VERSIONS['echarts/'], '^5.4.1');
 assert.strictEqual(DEFAULT_SHARED_VERSIONS['styled-components'], '^5.3.0');
 assert.strictEqual(DEFAULT_SHARED_VERSIONS['react-dnd'], '^16.0.1');
 assert.strictEqual(DEFAULT_SHARED_VERSIONS['react-dnd-html5-backend'], '^16.0.1');
+assert.strictEqual(DEFAULT_SHARED_VERSIONS['react-contexify'], '^6.0.0');
 for (const name of Object.keys(shared)) {
   assert.strictEqual(shared[name].singleton, true, `${name} should be singleton`);
 }

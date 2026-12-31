@@ -24,6 +24,9 @@ const DEFAULT_SHARED_VERSIONS = {
   // 子应用弹层关闭会把宿主仍在使用的单例清空，再次打开即触发双 backend 报错。
   'react-dnd': '^16.0.1',
   'react-dnd-html5-backend': '^16.0.1',
+  // react-contexify 用模块级 Map 维护已挂载菜单；宿主主 runtime 挂菜单、expose 模块在容器 runtime 调 show 时，
+  // 各持一份会让 show 落到空注册表，右键菜单静默不弹出。
+  'react-contexify': '^6.0.0',
 };
 
 const DEFAULT_SHARED = Object.keys(DEFAULT_SHARED_VERSIONS).reduce((shared, name) => {
